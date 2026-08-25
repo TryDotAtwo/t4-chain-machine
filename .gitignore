@@ -6,4 +6,12 @@ dist/
 exports/
 _kaggle_source/
 _cube4_model_meta/
-
+_teacher_dataset/
+kaggle-source-dataset/src/
+kaggle-source-dataset/scripts/
+kaggle-source-dataset/native/
+kaggle-source-dataset/pyproject.toml
+test_results/kaggle_t4_chain_v1/
+test_results/kaggle_t4_chain_v2/
+test_results/kaggle_t4_chain_v3/
+test_results/kaggle_t4_chain_v4/

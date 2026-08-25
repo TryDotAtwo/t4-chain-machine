@@ -1,5 +1,5 @@
 {
-  "id": "trydotatwo/t4-chain-machine-2xt4",
+  "id": "trydotatwo/t4-chain-machine-2xt4-cube4",
   "title": "T4 Chain Machine 2xT4 Cube4",
   "code_file": "t4_chain_machine_2xt4.ipynb",
   "language": "python",
@@ -7,8 +7,11 @@
   "is_private": true,
   "enable_gpu": true,
   "enable_internet": false,
-  "dataset_sources": [],
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "trydotatwo/t4-chain-machine-source",
+    "trydotatwo/cube4-full-transformer-inference"
+  ],
   "competition_sources": [],
   "kernel_sources": []
 }
-

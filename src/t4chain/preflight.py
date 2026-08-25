@@ -2,50 +2,64 @@ from __future__ import annotations
 
 import json
 
-from .config import ChainConfig, T4Hardware
+from .config import T4Hardware
+from .full_model import T4CacheLoopModel, T4ModelConfig
 
 
-BASELINE_FLOPS_PER_PARENT = 371_933_184
-
-
-def build_preflight(config: ChainConfig, hardware: T4Hardware) -> dict:
-    cache = config.cache_report(hardware)
-    cta_parents = 16
-    selected_weight_bytes = int(cache["selected_pair_fp16_bytes"])
-    intensity = config.flops_per_instruction_per_parent * cta_parents / selected_weight_bytes
-    l2_balance = hardware.fp16_tensor_flops_per_second / hardware.measured_l2_bytes_per_second
+def build_preflight(config: T4ModelConfig, hardware: T4Hardware) -> dict:
+    model = T4CacheLoopModel(config)
+    parameter_count = sum(parameter.numel() for parameter in model.parameters())
+    core_ffn_parameters = sum(
+        parameter.numel()
+        for name, parameter in model.named_parameters()
+        if name.startswith("core.cells.")
+        and any(part in name for part in (".gate.weight", ".up.weight", ".down.weight"))
+    )
+    scale_bytes = core_ffn_parameters // 32
+    packed_model_bytes = (
+        (parameter_count - core_ffn_parameters) * 2
+        + core_ffn_parameters // 2
+        + scale_bytes
+    )
+    attention_cell_bytes = (64 * 64 + 64 * 32 * 2 + 64 * 64) * 2
+    ffn_cell_parameters = 3 * 64 * 96
+    selected_cell_bytes = (
+        attention_cell_bytes + ffn_cell_parameters // 2 + ffn_cell_parameters // 32
+    )
     return {
-        "architecture": "t4-chain-machine-v1",
-        "status": "analytical_preflight_not_t4_benchmark",
-        "cache": cache,
-        "compute": {
-            "flops_per_instruction_per_parent": config.flops_per_instruction_per_parent,
-            "instructions_per_parent": config.program_length,
-            "flops_per_parent": config.flops_per_parent,
-            "cta_parents": cta_parents,
+        "architecture": "t4-cacheloop-cube4-v1",
+        "status": "analytical_preflight_not_end_to_end_benchmark",
+        "cache": {
+            "parameter_count": parameter_count,
+            "fp16_model_bytes": parameter_count * 2,
+            "packed_model_bytes": packed_model_bytes,
+            "selected_core_cell_bytes": selected_cell_bytes,
+            "l2_bytes": hardware.l2_bytes,
+            "preferred_shared_bytes": hardware.preferred_shared_bytes,
+            "model_fits_l2": packed_model_bytes <= hardware.l2_bytes,
+            "selected_cell_fits_shared": selected_cell_bytes
+            <= hardware.preferred_shared_bytes,
+            "program_routes": 330,
+            "route_catalog_bytes": 1170 + 331 * 2,
+            "tape_fits_constant_cache": 1170 + 331 * 2
+            <= hardware.constant_cache_bytes_per_sm,
         },
         "roofline": {
-            "cta_flops_per_selected_weight_byte": intensity,
-            "t4_l2_balance_flops_per_byte": l2_balance,
-            "above_l2_balance": intensity > l2_balance,
-        },
-        "comparison": {
-            "published_baseline_flops_per_parent": BASELINE_FLOPS_PER_PARENT,
-            "baseline_arithmetic_ratio": BASELINE_FLOPS_PER_PARENT / config.flops_per_parent,
+            "t4_l2_balance_flops_per_byte": hardware.fp16_tensor_flops_per_second
+            / hardware.measured_l2_bytes_per_second,
         },
         "throughput_gates_candidates_per_second_2xt4": {
             "minimum": 10_000_000,
             "good": 30_000_000,
             "stretch": 50_000_000,
-            "measured": None,
+            "measured_end_to_end_native": None,
         },
     }
 
 
 def main() -> None:
-    print(json.dumps(build_preflight(ChainConfig(), T4Hardware()), indent=2, sort_keys=True))
+    print(json.dumps(build_preflight(T4ModelConfig(), T4Hardware()), indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":
     main()
-

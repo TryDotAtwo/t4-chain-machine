@@ -1,0 +1,36 @@
+import torch
+
+from t4chain.cube4_tokenizer import Cube4PieceTokenizer
+
+
+def test_piece_tokenizer_exact_layout_and_roundtrip() -> None:
+    tokenizer = Cube4PieceTokenizer()
+    states = torch.stack((torch.arange(96) % 6, torch.arange(95, -1, -1) % 6))
+    encoded = tokenizer.encode(states)
+    assert encoded.colours.shape == (2, 56, 3)
+    assert encoded.mask.shape == (56, 3)
+    assert encoded.types.bincount().tolist() == [8, 24, 24]
+    assert torch.equal(tokenizer.decode(encoded), states)
+
+
+def test_every_facelet_has_exactly_one_real_token_slot() -> None:
+    tokenizer = Cube4PieceTokenizer()
+    used = tokenizer.positions[tokenizer.mask]
+    assert used.numel() == 96
+    assert torch.equal(used.sort().values, torch.arange(96))
+
+
+def test_piece_tokenizer_rejects_invalid_states() -> None:
+    tokenizer = Cube4PieceTokenizer()
+    for state in (
+        torch.zeros(2, 95, dtype=torch.long),
+        torch.zeros(2, 96),
+        torch.full((2, 96), 6, dtype=torch.long),
+    ):
+        try:
+            tokenizer.encode(state)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid state was accepted")
+

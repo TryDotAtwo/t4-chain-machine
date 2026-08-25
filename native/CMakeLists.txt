@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.24)
+project(t4chain_native LANGUAGES CXX CUDA)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CUDA_STANDARD 17)
+set(CMAKE_CUDA_ARCHITECTURES 75 86)
+
+add_library(t4chain_cuda STATIC src/mxfp4_wmma.cu)
+target_include_directories(t4chain_cuda PUBLIC include)
+target_compile_options(t4chain_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math;-lineinfo>)
+
+add_executable(test_mxfp4_wmma tests/test_mxfp4_wmma.cu)
+target_link_libraries(test_mxfp4_wmma PRIVATE t4chain_cuda)
+
+enable_testing()
+add_test(NAME mxfp4_wmma COMMAND test_mxfp4_wmma)
+

@@ -2,27 +2,26 @@
 
 This repository is a hardware-first reference implementation of a learned-chain
 transformer evaluator for the 2x Tesla T4 Kaggle setup. It keeps the puzzle value
-function in two places: a shared library of trainable primitives and 512 bytes of
-depth-indexed instruction tapes.
+function in two places: six shared physical cells and a gated sequential program.
 
-The default model has **351,360 trainable parameters**, a **702,720-byte FP16
-weight image**, and eight 64-byte programs. Each program instruction selects one
-of eight GQA primitives, one of sixteen FFNs, and a residual scale. The output is
-24 child costs; lower is better, matching the referenced CayleyPy evaluator.
+The T4 model has **1,017,614 trainable parameters** and an approximately
+**1,872,796-byte packed image**. It contains the literal `C0x4...C5x4` base core
+and all 330 ordered pair-routes of lengths 2-4. The output is 24 child costs;
+lower is better, matching the CayleyPy evaluator.
 
 ## What is implemented
 
-- Exact opcode, cache, parameter, and analytical FLOP contracts.
-- PyTorch reference model with four width-64 latent registers.
-- Static depth-bucket execution with no per-state routing.
+- Reversible 8-corner/24-wing/24-center Cube4 tokenizer.
+- Multi-width 96/80/64 student with four width-64 core registers.
+- All 330 sequential routes with gates, embeddings, norms and pruning activity.
 - FP16/DDP `torchrun` training entrypoint for two T4s.
-- Fixed-weight tape mutation, selection, and structural-memory ablations.
-- Deterministic FP16 weights + raw tape export with SHA-256 verification.
+- Frozen published Cube4 teacher and six-zone distillation anchors.
+- Cache-aware pruning and deterministic FP16/MXFP4 release.
 - Kaggle notebook orchestration and analytical hardware preflight.
 
-The persistent fused SM75 CUDA kernel is intentionally the next layer, not
-pretended here: this reference and export format are its numerical oracle. A
-native kernel must reproduce exported outputs before its speed is accepted.
+The SM75 WMMA kernel decodes E2M1/E8M0 blocks directly into shared tiles, uses no
+global dequant buffer, and supports CUDA Graph replay. Full end-to-end fused
+inference remains the performance gate; Python training speed is not an inference claim.
 
 ## Install and verify
 
@@ -35,7 +34,7 @@ py -m t4chain.preflight
 CPU smoke training (synthetic data validates plumbing only):
 
 ```powershell
-py scripts/train_2xt4.py --device cpu --synthetic --steps 2 --batch-size 4 --program-length 2 --output exports/smoke
+py scripts/train_2xt4.py --device cpu --synthetic --steps 2 --batch-size 4 --route-count 2 --output exports/smoke
 ```
 
 Kaggle two-T4 launch:
@@ -52,12 +51,10 @@ depth-bucket schedule at every synchronized step.
 
 ## Hardware interpretation
 
-`preflight` reports design arithmetic and cache fit, never a benchmark. At P=64
-the corrected analytical total is 12,845,056 FLOP per parent. With 16 parents per
-CTA and a 48 KiB selected primitive pair, the modeled reuse intensity is about
-65.33 FLOP/selected-weight-byte, above the approximate T4 L2 roofline balance of
-51.18 FLOP/byte. This says the tiling is plausible; only Nsight and replay-valid
-2xT4 measurements can say it is fast.
+`preflight` reports capacity, never a benchmark. The packed model is about
+1.873 MB and one packed core cell is about 33.6 KiB, so the model fits T4 L2 and
+the hot cell fits the preferred 64 KiB shared partition. Nsight and replay-valid
+2xT4 measurements are still required for hit-rate and throughput claims.
 
 The hardware assumptions come from the [NVIDIA T4 product page](https://www.nvidia.com/en-us/data-center/tesla-t4/),
 the [Turing tuning guide](https://docs.nvidia.com/cuda/turing-tuning-guide/), and
@@ -65,9 +62,8 @@ NVIDIA's [T4 cache microbenchmarks](https://developer.download.nvidia.com/video/
 
 ## Structural-memory acceptance rule
 
-After a weight-training phase, freeze every parameter. Score the learned tape and
-the shuffled, reversed, cyclic, random-attention, and random-FFN controls on the
+After a weight-training phase, freeze every parameter. Score the learned route schedule and
+the shuffled, reversed, cyclic, random-cell and random-length controls on the
 same held-out states. The chain is evidence of additional learned capacity only
-if it wins consistently, not merely on one noisy batch. Mutate/accept tapes under
-frozen weights, then resume recovery training of weights as a separate phase.
-
+if it wins consistently, not merely on one noisy batch. Prune routes under frozen
+weights, then resume recovery distillation as a separate phase.

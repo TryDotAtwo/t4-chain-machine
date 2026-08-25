@@ -12,7 +12,7 @@ def test_cpu_smoke_train_exports_metrics_and_model(tmp_path) -> None:
             "1",
             "--batch-size",
             "2",
-            "--program-length",
+            "--route-count",
             "1",
             "--output",
             str(tmp_path),
