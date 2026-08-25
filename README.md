@@ -56,6 +56,13 @@ depth-bucket schedule at every synchronized step.
 the hot cell fits the preferred 64 KiB shared partition. Nsight and replay-valid
 2xT4 measurements are still required for hit-rate and throughput claims.
 
+The SM75 analytical selector chooses 16 parents per persistent CTA, 512 threads,
+one CTA per each of 40 SMs, and 24 learned route-cell calls after the fixed 24
+base calls. Its shared layout is 60,992 bytes; 24-parent and 32-parent CTAs do
+not fit 64 KiB. At an explicitly assumed 20% of FP16 tensor peak this shape
+models 30.5M Cube4 child scores/s across 2xT4; this is a target for native
+profiling, not a measured result.
+
 The hardware assumptions come from the [NVIDIA T4 product page](https://www.nvidia.com/en-us/data-center/tesla-t4/),
 the [Turing tuning guide](https://docs.nvidia.com/cuda/turing-tuning-guide/), and
 NVIDIA's [T4 cache microbenchmarks](https://developer.download.nvidia.com/video/gputechconf/gtc/2019/presentation/s9839-discovering-the-turing-t4-gpu-architecture-with-microbenchmarks.pdf).

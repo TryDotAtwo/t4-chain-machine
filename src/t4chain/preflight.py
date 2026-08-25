@@ -4,6 +4,7 @@ import json
 
 from .config import T4Hardware
 from .full_model import T4CacheLoopModel, T4ModelConfig
+from .t4_optimizer import optimize_t4_inference
 
 
 def build_preflight(config: T4ModelConfig, hardware: T4Hardware) -> dict:
@@ -48,6 +49,7 @@ def build_preflight(config: T4ModelConfig, hardware: T4Hardware) -> dict:
             "t4_l2_balance_flops_per_byte": hardware.fp16_tensor_flops_per_second
             / hardware.measured_l2_bytes_per_second,
         },
+        "t4_optimizer": optimize_t4_inference(config, hardware),
         "throughput_gates_candidates_per_second_2xt4": {
             "minimum": 10_000_000,
             "good": 30_000_000,

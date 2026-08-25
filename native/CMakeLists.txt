@@ -12,6 +12,9 @@ target_compile_options(t4chain_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--use_fas
 add_executable(test_mxfp4_wmma tests/test_mxfp4_wmma.cu)
 target_link_libraries(test_mxfp4_wmma PRIVATE t4chain_cuda)
 
+add_executable(test_persistent_contract tests/test_persistent_contract.cu)
+target_link_libraries(test_persistent_contract PRIVATE t4chain_cuda)
+
 enable_testing()
 add_test(NAME mxfp4_wmma COMMAND test_mxfp4_wmma)
-
+add_test(NAME persistent_contract COMMAND test_persistent_contract)

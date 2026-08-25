@@ -16,6 +16,8 @@ def test_preflight_exposes_cache_roofline_and_unmeasured_gates() -> None:
     assert report["cache"]["packed_model_bytes"] < 2 * 1024 * 1024
     assert report["cache"]["selected_core_cell_bytes"] < 48 * 1024
     assert 51.0 < report["roofline"]["t4_l2_balance_flops_per_byte"] < 52.0
+    assert report["t4_optimizer"]["selected"]["parents_per_cta"] == 16
+    assert report["t4_optimizer"]["selected"]["extra_route_cell_calls"] == 24
     assert report["throughput_gates_candidates_per_second_2xt4"]["measured_end_to_end_native"] is None
 
 
