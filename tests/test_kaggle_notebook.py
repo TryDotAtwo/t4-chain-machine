@@ -1,0 +1,20 @@
+import ast
+import json
+from pathlib import Path
+
+
+def test_kaggle_notebook_runs_exact_full_model_two_t4_sweep() -> None:
+    notebook = json.loads(
+        (Path(__file__).parents[1] / "kaggle" / "t4_chain_machine_2xt4.ipynb").read_text(
+            encoding="utf-8"
+        )
+    )
+    code = "\n".join(
+        "".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"
+    )
+    ast.parse(code)
+
+    assert "benchmark_2xt4.py" in code
+    assert "--nproc_per_node=2" in code
+    assert "--route-cell-calls" in code
+    assert "--compile" in code
