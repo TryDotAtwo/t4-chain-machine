@@ -87,6 +87,39 @@ int main() {
       }
     }
   }
+
+  constexpr int benchmark_parents = 640;
+  constexpr int benchmark_elements = benchmark_parents * 4 * 64;
+  half *d_benchmark_hidden = nullptr, *d_benchmark_output = nullptr;
+  CUDA_CHECK(cudaMalloc(&d_benchmark_hidden, benchmark_elements * sizeof(half)));
+  CUDA_CHECK(cudaMalloc(&d_benchmark_output, benchmark_elements * sizeof(half)));
+  CUDA_CHECK(cudaMemset(d_benchmark_hidden, 0, benchmark_elements * sizeof(half)));
+  t4chain::GqaAttentionArgs benchmark_args{
+      d_benchmark_hidden, d_q, d_k, d_v, d_o, d_benchmark_output,
+      benchmark_parents, 40};
+  for (int iteration = 0; iteration < 10; ++iteration)
+    CUDA_CHECK(t4chain::launch_gqa_attention(benchmark_args, stream));
+  CUDA_CHECK(cudaStreamSynchronize(stream));
+  cudaEvent_t start, stop;
+  CUDA_CHECK(cudaEventCreate(&start));
+  CUDA_CHECK(cudaEventCreate(&stop));
+  constexpr int benchmark_iterations = 200;
+  CUDA_CHECK(cudaEventRecord(start, stream));
+  for (int iteration = 0; iteration < benchmark_iterations; ++iteration)
+    CUDA_CHECK(t4chain::launch_gqa_attention(benchmark_args, stream));
+  CUDA_CHECK(cudaEventRecord(stop, stream));
+  CUDA_CHECK(cudaEventSynchronize(stop));
+  float elapsed_ms = 0.0f;
+  CUDA_CHECK(cudaEventElapsedTime(&elapsed_ms, start, stop));
+  const double parents_per_second =
+      static_cast<double>(benchmark_parents) * benchmark_iterations * 1000.0 /
+      elapsed_ms;
+  std::printf("gqa_wmma_saturated_parents_per_second=%.1f elapsed_ms=%.3f\n",
+              parents_per_second, elapsed_ms);
+  CUDA_CHECK(cudaEventDestroy(stop));
+  CUDA_CHECK(cudaEventDestroy(start));
+  CUDA_CHECK(cudaFree(d_benchmark_output));
+  CUDA_CHECK(cudaFree(d_benchmark_hidden));
   CUDA_CHECK(cudaGraphExecDestroy(instance));
   CUDA_CHECK(cudaGraphDestroy(graph));
   CUDA_CHECK(cudaStreamDestroy(stream));

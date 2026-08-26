@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <mma.h>
 
 namespace t4chain {
 namespace {
@@ -14,9 +15,33 @@ constexpr int kHeadDim = 32;
 constexpr int kQElements = kParents * kTokens * kWidth;
 constexpr int kKvElements = kParents * kTokens * kHeadDim;
 
+__device__ void wmma_project_64(const half* input, const half* weight,
+                                float* output, int output_width) {
+  using namespace nvcuda;
+  const int warp = threadIdx.x / warpSize;
+  const int output_tiles = output_width / 16;
+  if (warp >= 4 * output_tiles) return;
+  const int tile_m = warp / output_tiles;
+  const int tile_n = warp % output_tiles;
+  wmma::fragment<wmma::accumulator, 16, 16, 16, float> accumulator;
+  wmma::fill_fragment(accumulator, 0.0f);
+  for (int k0 = 0; k0 < kWidth; k0 += 16) {
+    wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> a;
+    wmma::fragment<wmma::matrix_b, 16, 16, 16, half, wmma::col_major> b;
+    wmma::load_matrix_sync(a, input + tile_m * 16 * kWidth + k0, kWidth);
+    // PyTorch weights are [out, in]. Reading them as column-major [in, out]
+    // computes input * weight^T without transposing or moving the weights.
+    wmma::load_matrix_sync(b, weight + tile_n * 16 * kWidth + k0, kWidth);
+    wmma::mma_sync(accumulator, a, b, accumulator);
+  }
+  wmma::store_matrix_sync(output + tile_m * 16 * output_width + tile_n * 16,
+                          accumulator, output_width, wmma::mem_row_major);
+}
+
 __global__ void gqa_attention_kernel(GqaAttentionArgs args) {
-  extern __shared__ float shared[];
-  float* q = shared;
+  extern __shared__ __align__(16) unsigned char shared_raw[];
+  half* projection_input = reinterpret_cast<half*>(shared_raw);
+  float* q = reinterpret_cast<float*>(projection_input + kQElements);
   float* k = q + kQElements;
   float* v = k + kKvElements;
   float* context = v + kKvElements;
@@ -24,37 +49,17 @@ __global__ void gqa_attention_kernel(GqaAttentionArgs args) {
   for (int tile = blockIdx.x; tile < tile_count; tile += gridDim.x) {
     for (int index = threadIdx.x; index < kQElements; index += blockDim.x) {
       const int local_parent = index / (kTokens * kWidth);
-      const int token_column = index % (kTokens * kWidth);
-      const int token = token_column / kWidth;
-      const int out = token_column % kWidth;
       const int parent = tile * kParents + local_parent;
-      float sum = 0.0f;
-      if (parent < args.parent_count) {
-        const int hidden_base = (parent * kTokens + token) * kWidth;
-        for (int in = 0; in < kWidth; ++in)
-          sum += __half2float(args.hidden[hidden_base + in]) *
-                 __half2float(args.q_weight[out * kWidth + in]);
-      }
-      q[index] = sum;
+      projection_input[index] = parent < args.parent_count
+          ? args.hidden[(parent * kTokens * kWidth) + index % (kTokens * kWidth)]
+          : __float2half(0.0f);
     }
-    for (int index = threadIdx.x; index < kKvElements; index += blockDim.x) {
-      const int local_parent = index / (kTokens * kHeadDim);
-      const int token_column = index % (kTokens * kHeadDim);
-      const int token = token_column / kHeadDim;
-      const int out = token_column % kHeadDim;
-      const int parent = tile * kParents + local_parent;
-      float k_sum = 0.0f, v_sum = 0.0f;
-      if (parent < args.parent_count) {
-        const int hidden_base = (parent * kTokens + token) * kWidth;
-        for (int in = 0; in < kWidth; ++in) {
-          const float hidden = __half2float(args.hidden[hidden_base + in]);
-          k_sum += hidden * __half2float(args.k_weight[out * kWidth + in]);
-          v_sum += hidden * __half2float(args.v_weight[out * kWidth + in]);
-        }
-      }
-      k[index] = k_sum;
-      v[index] = v_sum;
-    }
+    __syncthreads();
+    wmma_project_64(projection_input, args.q_weight, q, kWidth);
+    __syncthreads();
+    wmma_project_64(projection_input, args.k_weight, k, kHeadDim);
+    __syncthreads();
+    wmma_project_64(projection_input, args.v_weight, v, kHeadDim);
     __syncthreads();
 
     for (int index = threadIdx.x; index < kQElements; index += blockDim.x) {
@@ -91,20 +96,17 @@ __global__ void gqa_attention_kernel(GqaAttentionArgs args) {
     }
     __syncthreads();
 
+    for (int index = threadIdx.x; index < kQElements; index += blockDim.x)
+      projection_input[index] = __float2half_rn(context[index]);
+    __syncthreads();
+    wmma_project_64(projection_input, args.o_weight, q, kWidth);
+    __syncthreads();
     for (int index = threadIdx.x; index < kQElements; index += blockDim.x) {
       const int local_parent = index / (kTokens * kWidth);
-      const int token_column = index % (kTokens * kWidth);
-      const int token = token_column / kWidth;
-      const int out = token_column % kWidth;
       const int parent = tile * kParents + local_parent;
-      if (parent < args.parent_count) {
-        float sum = 0.0f;
-        const int context_base = (local_parent * kTokens + token) * kWidth;
-        for (int in = 0; in < kWidth; ++in)
-          sum += context[context_base + in] *
-                 __half2float(args.o_weight[out * kWidth + in]);
-        args.output[(parent * kTokens + token) * kWidth + out] = __float2half_rn(sum);
-      }
+      if (parent < args.parent_count)
+        args.output[parent * kTokens * kWidth + index % (kTokens * kWidth)] =
+            __float2half_rn(q[index]);
     }
     __syncthreads();
   }
