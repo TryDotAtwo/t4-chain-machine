@@ -29,8 +29,23 @@ struct alignas(16) RouteFinalizeArgs {
 
 static_assert(sizeof(RouteFinalizeArgs) == 48, "route finalizer ABI drift");
 
+struct alignas(16) GqaAttentionArgs {
+  const half* hidden;
+  const half* q_weight;
+  const half* k_weight;
+  const half* v_weight;
+  const half* o_weight;
+  half* output;
+  int parent_count;
+  int sm_count;
+};
+
+static_assert(sizeof(GqaAttentionArgs) == 64, "GQA attention ABI drift");
+
 cudaError_t launch_mxfp4_wmma(const Mxfp4LinearArgs& args, cudaStream_t stream);
 cudaError_t configure_route_finalize();
 cudaError_t launch_route_finalize(const RouteFinalizeArgs& args, cudaStream_t stream);
+cudaError_t configure_gqa_attention();
+cudaError_t launch_gqa_attention(const GqaAttentionArgs& args, cudaStream_t stream);
 
 }  // namespace t4chain

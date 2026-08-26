@@ -20,3 +20,5 @@ def test_kaggle_notebook_runs_exact_full_model_two_t4_sweep() -> None:
     assert "--compile" in code
     assert "persistent_route.cu" in code
     assert "test_persistent_contract.cu" in code
+    assert "gqa_attention.cu" in code
+    assert "test_gqa_attention.cu" in code

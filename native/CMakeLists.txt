@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_ARCHITECTURES 75 86)
 
-add_library(t4chain_cuda STATIC src/mxfp4_wmma.cu src/persistent_route.cu)
+add_library(t4chain_cuda STATIC src/mxfp4_wmma.cu src/persistent_route.cu src/gqa_attention.cu)
 target_include_directories(t4chain_cuda PUBLIC include)
 target_compile_options(t4chain_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math;-lineinfo>)
 
@@ -15,6 +15,10 @@ target_link_libraries(test_mxfp4_wmma PRIVATE t4chain_cuda)
 add_executable(test_persistent_contract tests/test_persistent_contract.cu)
 target_link_libraries(test_persistent_contract PRIVATE t4chain_cuda)
 
+add_executable(test_gqa_attention tests/test_gqa_attention.cu)
+target_link_libraries(test_gqa_attention PRIVATE t4chain_cuda)
+
 enable_testing()
 add_test(NAME mxfp4_wmma COMMAND test_mxfp4_wmma)
 add_test(NAME persistent_contract COMMAND test_persistent_contract)
+add_test(NAME gqa_attention COMMAND test_gqa_attention)
