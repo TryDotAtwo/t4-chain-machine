@@ -18,3 +18,5 @@ def test_kaggle_notebook_runs_exact_full_model_two_t4_sweep() -> None:
     assert "--nproc_per_node=2" in code
     assert "--route-cell-calls" in code
     assert "--compile" in code
+    assert "persistent_route.cu" in code
+    assert "test_persistent_contract.cu" in code

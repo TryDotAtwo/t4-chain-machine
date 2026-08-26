@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_ARCHITECTURES 75 86)
 
-add_library(t4chain_cuda STATIC src/mxfp4_wmma.cu)
+add_library(t4chain_cuda STATIC src/mxfp4_wmma.cu src/persistent_route.cu)
 target_include_directories(t4chain_cuda PUBLIC include)
 target_compile_options(t4chain_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math;-lineinfo>)
 
