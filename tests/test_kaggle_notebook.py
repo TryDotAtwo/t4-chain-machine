@@ -24,3 +24,5 @@ def test_kaggle_notebook_runs_exact_full_model_two_t4_sweep() -> None:
     assert "test_gqa_attention.cu" in code
     assert "mxfp4_swiglu.cu" in code
     assert "test_mxfp4_swiglu.cu" in code
+    assert "physical_cell.cu" in code
+    assert "test_physical_cell.cu" in code
