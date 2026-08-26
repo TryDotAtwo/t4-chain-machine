@@ -61,7 +61,11 @@ def _native_chain_payloads(
             mlp_gates.append(route.local_transition_gates[position])
             route_embeddings.append(route.route_embedding if position == 0 else zero)
             flags.append((1 if position == 0 else 0) | (2 if position + 1 == len(route.spec.cells) else 0))
-            route_gates.append(torch.sigmoid(route.route_gate_logit) if position + 1 == len(route.spec.cells) else torch.tensor(0.0))
+            route_gates.append(
+                torch.sigmoid(route.route_gate_logit + route.activity_logit)
+                if position + 1 == len(route.spec.cells)
+                else torch.tensor(0.0)
+            )
 
     cell_ids = bytes(cells)
     step_flags = bytes(flags)

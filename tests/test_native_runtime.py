@@ -1,7 +1,10 @@
 import ctypes
 from pathlib import Path
 
-from t4chain.native_runtime import _ChainCoreArgs
+import pytest
+import torch
+
+from t4chain.native_runtime import CapturedNativeFullModel, _ChainCoreArgs
 
 
 def test_ctypes_chain_core_abi_matches_cuda_contract() -> None:
@@ -17,3 +20,11 @@ def test_native_runtime_uses_single_chain_launch() -> None:
     )
     assert "t4chain_launch_chain_core_abi" in source
     assert "for step" not in source
+
+
+def test_captured_full_model_rejects_changed_batch() -> None:
+    captured = object.__new__(CapturedNativeFullModel)
+    captured.static_states = torch.zeros(2, 96, dtype=torch.long)
+    captured.static_scores = torch.zeros(2, 24)
+    with pytest.raises(ValueError, match="shape and dtype"):
+        captured(torch.zeros(3, 96, dtype=torch.long))

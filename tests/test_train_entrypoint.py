@@ -16,6 +16,10 @@ def test_cpu_smoke_train_exports_metrics_and_model(tmp_path) -> None:
             "2",
             "--route-count",
             "1",
+            "--prune-stages",
+            "2",
+            "--recovery-steps",
+            "1",
             "--output",
             str(tmp_path),
             "--synthetic",
@@ -23,8 +27,13 @@ def test_cpu_smoke_train_exports_metrics_and_model(tmp_path) -> None:
     )
     metrics = run(args)
     assert metrics["steps"] == 1
+    assert metrics["base_only_steps"] == 0
+    assert metrics["chain_training_steps"] == 1
     assert metrics["measured"] is True
     assert metrics["candidates_per_second"] > 0
+    assert metrics["prune_recovery"][0]["actual_cell_calls"] == 2
+    assert metrics["prune_recovery"][0]["recovery_steps"] == 1
+    assert metrics["prune_recovery"][0]["nested_from_previous_stage"] is True
     assert (tmp_path / "manifest.json").exists()
     persisted = json.loads((tmp_path / "training_metrics.json").read_text(encoding="utf-8"))
     assert persisted["world_size"] == 1

@@ -5,6 +5,7 @@ build/
 dist/
 exports/
 _kaggle_source/
+_kaggle_verify_v*/
 _cube4_model_meta/
 _teacher_dataset/
 kaggle-source-dataset/src/
@@ -13,6 +14,8 @@ kaggle-source-dataset/native/
 kaggle-source-dataset/pyproject.toml
 kaggle-source-dataset/generators/
 kaggle-source-dataset/source_version.txt
+kaggle-source-dataset/*.zip
+kaggle-output-v*/
 test_results/kaggle_t4_chain_v1/
 test_results/kaggle_t4_chain_v2/
 test_results/kaggle_t4_chain_v3/
@@ -35,6 +38,16 @@ test_results/kaggle_t4_chain_v19/
 test_results/kaggle_t4_chain_v20/
 test_results/kaggle_t4_chain_v21/
 test_results/kaggle_t4_chain_v22/
+test_results/kaggle_t4_chain_v23/
+test_results/kaggle_t4_chain_v24/
+test_results/kaggle_t4_chain_v25/
+test_results/kaggle_t4_chain_v26/
+test_results/kaggle_t4_chain_v27/
+test_results/kaggle_t4_chain_v28/
+test_results/kaggle_t4_chain_v29/
+test_results/kaggle_t4_chain_v30/
+test_results/kaggle_t4_chain_v31/
+test_results/kaggle_t4_chain_v32/
 test_results/kaggle_t4_chain_v10/
 test_results/kaggle_t4_chain_v5/
 test_results/kaggle_t4_chain_v6/

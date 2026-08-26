@@ -110,10 +110,15 @@ class NativeChainCore:
         return cls(lib, tensors, manifest["native_chain_core"]["step_count"], 6)
 
     def __call__(self, hidden: torch.Tensor) -> torch.Tensor:
+        return self.forward_into(hidden, torch.empty_like(hidden))
+
+    def forward_into(self, hidden: torch.Tensor, output: torch.Tensor) -> torch.Tensor:
         if hidden.device.type != "cuda" or hidden.dtype != torch.float16 or hidden.shape[1:] != (4, 64):
             raise ValueError("native chain input must be contiguous CUDA FP16 [B,4,64]")
-        hidden = hidden.contiguous()
-        output = torch.empty_like(hidden)
+        if not hidden.is_contiguous():
+            raise ValueError("native chain input must be contiguous")
+        if output.shape != hidden.shape or output.dtype != hidden.dtype or output.device != hidden.device or not output.is_contiguous():
+            raise ValueError("native chain output must match the contiguous input")
         pointer = lambda name: ctypes.c_void_p(self.tensors[name].data_ptr())
         args = _ChainCoreArgs(
             ctypes.c_void_p(hidden.data_ptr()), pointer("step_embeddings"), pointer("attention_norms"),
@@ -134,9 +139,29 @@ class NativeChainCore:
         return output
 
 
+@dataclass
+class CapturedNativeFullModel:
+    """Allocation-free fixed-batch CUDA Graph wrapper for the hybrid release path."""
+
+    graph: torch.cuda.CUDAGraph
+    static_states: torch.Tensor
+    static_scores: torch.Tensor
+
+    def __call__(self, states: torch.Tensor) -> torch.Tensor:
+        if states.shape != self.static_states.shape or states.dtype != self.static_states.dtype:
+            raise ValueError("captured input shape and dtype are fixed")
+        if states.device != self.static_states.device or not states.is_contiguous():
+            raise ValueError("captured input must be contiguous on the capture device")
+        self.static_states.copy_(states)
+        self.graph.replay()
+        return self.static_scores
+
+
 @torch.no_grad()
-def full_model_with_native_core(model, states: torch.Tensor, core: NativeChainCore) -> torch.Tensor:
-    hidden = model._stem(states)
+def full_model_with_native_core(
+    model, states: torch.Tensor, core: NativeChainCore, *, validate_states: bool = True
+) -> torch.Tensor:
+    hidden = model._stem(states, validate_states=validate_states)
     for block in model.entry_outer:
         hidden = model._block(block, hidden)
     outer_skip = hidden
@@ -155,3 +180,24 @@ def full_model_with_native_core(model, states: torch.Tensor, core: NativeChainCo
     for block in model.exit_outer:
         hidden = model._block(block, hidden)
     return model.output(model.final_norm(hidden).mean(dim=1))
+
+
+@torch.no_grad()
+def capture_native_full_model(
+    model, example_states: torch.Tensor, core: NativeChainCore, *, warmup: int = 3
+) -> CapturedNativeFullModel:
+    """Capture tokenizer, outer/middle blocks, persistent core and head together."""
+    if example_states.device.type != "cuda" or example_states.dtype != torch.long:
+        raise ValueError("capture example must be a CUDA int64 tensor")
+    model.tokenizer._validate(example_states)
+    static_states = example_states.contiguous().clone()
+    warmup_stream = torch.cuda.Stream(device=static_states.device)
+    warmup_stream.wait_stream(torch.cuda.current_stream(static_states.device))
+    with torch.cuda.stream(warmup_stream), torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        for _ in range(warmup):
+            full_model_with_native_core(model, static_states, core, validate_states=False)
+    torch.cuda.current_stream(static_states.device).wait_stream(warmup_stream)
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph), torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        static_scores = full_model_with_native_core(model, static_states, core, validate_states=False)
+    return CapturedNativeFullModel(graph, static_states, static_scores)

@@ -61,6 +61,13 @@ class Cube4PieceTokenizer:
 
     def encode(self, states: torch.Tensor) -> EncodedCube4:
         states = self._validate(states)
+        return self.encode_unchecked(states)
+
+    def encode_unchecked(self, states: torch.Tensor) -> EncodedCube4:
+        """Graph-safe hot path; callers must validate the colour range once at ingress."""
+        if states.ndim != 2 or states.shape[1] != 96 or states.dtype not in (torch.int32, torch.int64):
+            raise ValueError("unchecked Cube4 states still require integer [batch, 96]")
+        states = states.long()
         positions = self.positions.to(states.device)
         colours = states.index_select(1, positions.flatten()).reshape(states.shape[0], 56, 3)
         colours = colours.masked_fill(~self.mask.to(states.device).unsqueeze(0), 0)
@@ -75,4 +82,3 @@ class Cube4PieceTokenizer:
         mask = self.mask.to(encoded.colours.device)
         output[:, positions[mask]] = encoded.colours[:, mask]
         return output
-

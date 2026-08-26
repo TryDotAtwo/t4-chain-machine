@@ -21,7 +21,7 @@ class SupernetConfig:
     ffn_width: int = 96
     physical_cells: int = 6
     base_steps: int = 4
-    route_gate_init: float = -6.0
+    route_gate_init: float = -3.0
     mxfp4_qat: bool = False
 
     def __post_init__(self) -> None:
@@ -80,7 +80,7 @@ class RouteParameters(nn.Module):
         self.position_embeddings = nn.Parameter(torch.zeros(4, config.width))
         self.route_gate_logit = nn.Parameter(torch.tensor(config.route_gate_init))
         self.local_transition_gates = nn.Parameter(torch.full((4,), 0.5))
-        self.activity_logit = nn.Parameter(torch.tensor(config.route_gate_init))
+        self.activity_logit = nn.Parameter(torch.tensor(0.0))
         nn.init.normal_(self.route_embedding, std=0.02)
         nn.init.normal_(self.position_embeddings, std=0.02)
 
@@ -117,7 +117,7 @@ class RecurrentChainSupernet(nn.Module):
     def _rms_rescale(value: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
         target = reference.square().mean(dim=-1, keepdim=True).add(1e-6).sqrt()
         current = value.square().mean(dim=-1, keepdim=True).add(1e-6).sqrt()
-        return value * (target / current)
+        return value * (target / current).to(value.dtype)
 
     def _apply_route(self, hidden: torch.Tensor, route: RouteParameters) -> torch.Tensor:
         candidate = route.norm(hidden + route.route_embedding)
@@ -127,7 +127,8 @@ class RecurrentChainSupernet(nn.Module):
             gate = route.local_transition_gates[position]
             candidate = candidate + gate * cell.attention(local)
             candidate = candidate + gate * cell.mlp(route.norm(candidate))
-        mixed = hidden + torch.sigmoid(route.route_gate_logit) * (candidate - hidden)
+        effective_gate = torch.sigmoid(route.route_gate_logit + route.activity_logit)
+        mixed = hidden + effective_gate * (candidate - hidden)
         return self._rms_rescale(mixed, hidden)
 
     def forward_routes(self, hidden: torch.Tensor, route_ids: tuple[int, ...] | list[int]) -> torch.Tensor:
@@ -138,11 +139,20 @@ class RecurrentChainSupernet(nn.Module):
     def forward(self, hidden: torch.Tensor, route_ids: tuple[int, ...] | list[int]) -> torch.Tensor:
         return self.forward_routes(self.forward_base(hidden), route_ids)
 
-    def compile_schedule(self, *, max_cell_calls: int, minimum_routes: int = 1) -> tuple[int, ...]:
+    def compile_schedule(
+        self,
+        *,
+        max_cell_calls: int,
+        minimum_routes: int = 1,
+        candidate_route_ids: tuple[int, ...] | None = None,
+    ) -> tuple[int, ...]:
         if max_cell_calls <= 0 or minimum_routes <= 0:
             raise ValueError("schedule budgets must be positive")
+        candidates = range(len(self.routes)) if candidate_route_ids is None else candidate_route_ids
+        if any(not 0 <= index < len(self.routes) for index in candidates):
+            raise ValueError("candidate route id is out of range")
         ranked = sorted(
-            range(len(self.routes)),
+            candidates,
             key=lambda index: float(
                 (
                     torch.sigmoid(self.routes[index].route_gate_logit)

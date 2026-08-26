@@ -17,11 +17,15 @@ lower is better, matching the CayleyPy evaluator.
 - FP16/DDP `torchrun` training entrypoint for two T4s.
 - Frozen published Cube4 teacher and six-zone distillation anchors.
 - Cache-aware pruning and deterministic FP16/MXFP4 release.
+- Quality-aware singleton/leave-one-out pruning with recovery distillation.
+- Stable C ABI persistent SM75 chain core and a whole-model CUDA Graph wrapper.
+- CayleyPy-compatible 24-child evaluator plus replay validation.
 - Kaggle notebook orchestration and analytical hardware preflight.
 
 The SM75 WMMA kernel decodes E2M1/E8M0 blocks directly into shared tiles, uses no
-global dequant buffer, and supports CUDA Graph replay. Full end-to-end fused
-inference remains the performance gate; Python training speed is not an inference claim.
+global dequant buffer, and supports CUDA Graph replay. The complete hybrid
+tokenizer-to-head graph is measured on Kaggle 2×T4; Python training speed is not
+used as an inference claim.
 
 ## Install and verify
 
@@ -52,9 +56,12 @@ depth-bucket schedule at every synchronized step.
 ## Hardware interpretation
 
 `preflight` reports capacity, never a benchmark. The packed model is about
-1.873 MB and one packed core cell is about 33.6 KiB, so the model fits T4 L2 and
-the hot cell fits the preferred 64 KiB shared partition. Nsight and replay-valid
-2xT4 measurements are still required for hit-rate and throughput claims.
+1.873 MB. One native cell is 34,368 bytes, a pair is 68,736 bytes, and all six
+native cell libraries total 206,208 bytes (4.9% of the T4's 4 MiB L2). Six cells
+were retained because they provide the complete 330-route pair catalog inside
+the 1M-class budget while the full native library is already far below L2
+capacity; reducing the cell count would sacrifice structural capacity without
+changing the 48-call release compute.
 
 The SM75 analytical selector chooses 16 parents per persistent CTA, 512 threads,
 one CTA per each of 40 SMs, and 24 learned route-cell calls after the fixed 24
@@ -62,6 +69,13 @@ base calls. Its shared layout is 60,992 bytes; 24-parent and 32-parent CTAs do
 not fit 64 KiB. At an explicitly assumed 20% of FP16 tensor peak this shape
 models 30.5M Cube4 child scores/s across 2xT4; this is a target for native
 profiling, not a measured result.
+
+The saturated v28 hardware sweep peaked at 4,096 parents/GPU: `200,570 parents/s`,
+or `4,813,688` child scores/s across two T4s. The trained v32 release peaked at
+2,048 parents/GPU with `4,549,439` child scores/s. Graph/eager parity was exact
+at every measured batch. Kaggle
+ships Nsight Compute 2025.1.1 but denies performance counters with
+`ERR_NVGPUCTRPERM`, so no L2-hit/HBM-byte percentage is claimed.
 
 The hardware assumptions come from the [NVIDIA T4 product page](https://www.nvidia.com/en-us/data-center/tesla-t4/),
 the [Turing tuning guide](https://docs.nvidia.com/cuda/turing-tuning-guide/), and
@@ -74,3 +88,9 @@ the shuffled, reversed, cyclic, random-cell and random-length controls on the
 same held-out states. The chain is evidence of additional learned capacity only
 if it wins consistently, not merely on one noisy batch. Prune routes under frozen
 weights, then resume recovery distillation as a separate phase.
+
+Kaggle v32 passed this rule on eight deterministic legal-p002 held-out batches:
+learned mean MSE `210.957899` versus no-chain `211.021206`, with 8/8 wins. The
+learned order also beat shuffled, reversed, cyclic, random-cell and random-length
+controls. This is the measured evidence that the released sequential program
+stores useful learned structure beyond the shared physical weights.

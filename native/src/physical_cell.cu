@@ -26,6 +26,6 @@ __global__ void cell(PhysicalCellArgs a){extern __shared__ __align__(16) unsigne
   __syncthreads();
  }}
 }
-cudaError_t configure_physical_cell(){return cudaFuncSetAttribute(cell,cudaFuncAttributeMaxDynamicSharedMemorySize,Sm75PersistentLayout::kDynamicSharedBytes);}
+cudaError_t configure_physical_cell(){auto e=cudaFuncSetAttribute(cell,cudaFuncAttributeMaxDynamicSharedMemorySize,Sm75PersistentLayout::kDynamicSharedBytes);return e==cudaSuccess?cudaFuncSetAttribute(cell,cudaFuncAttributePreferredSharedMemoryCarveout,100):e;}
 cudaError_t launch_physical_cell(const PhysicalCellArgs&a,cudaStream_t s){if(!a.hidden||!a.step_embedding||!a.attention_norm||!a.q_weight||!a.k_weight||!a.v_weight||!a.o_weight||!a.mlp_norm||!a.gate_packed||!a.gate_scales||!a.up_packed||!a.up_scales||!a.down_packed||!a.down_scales||!a.output||a.parent_count<=0||a.sm_count<=0)return cudaErrorInvalidValue;int tiles=(a.parent_count+P-1)/P,blocks=std::min(a.sm_count,tiles);cell<<<blocks,Sm75PersistentLayout::kThreads,Sm75PersistentLayout::kDynamicSharedBytes,s>>>(a);return cudaGetLastError();}
 }

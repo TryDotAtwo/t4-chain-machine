@@ -96,26 +96,34 @@ class T4CacheLoopModel(nn.Module):
         self.output = nn.Linear(config.outer_width, config.output_actions, bias=False)
         self.register_buffer("local_offsets", torch.arange(3) * 6, persistent=False)
         self.register_buffer("piece_indices", torch.arange(56), persistent=False)
+        self.register_buffer("piece_positions", self.tokenizer.positions.flatten().clone(), persistent=False)
+        self.register_buffer("piece_mask", self.tokenizer.mask.clone(), persistent=False)
+        self.register_buffer("piece_types", self.tokenizer.types.clone(), persistent=False)
 
     @staticmethod
     def _rescale(value: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
         reference_rms = reference.square().mean(-1, keepdim=True).add(1e-6).sqrt()
         value_rms = value.square().mean(-1, keepdim=True).add(1e-6).sqrt()
-        return value * reference_rms / value_rms
+        return value * (reference_rms / value_rms).to(value.dtype)
 
     def _block(self, block: nn.Module, hidden: torch.Tensor) -> torch.Tensor:
         if self.config.activation_checkpointing and self.training:
             return checkpoint(block, hidden, use_reentrant=False)
         return block(hidden)
 
-    def _stem(self, states: torch.Tensor) -> torch.Tensor:
-        encoded = self.tokenizer.encode(states)
-        ids = encoded.colours + self.local_offsets.view(1, 1, 3)
+    def _stem(self, states: torch.Tensor, *, validate_states: bool = True) -> torch.Tensor:
+        if validate_states:
+            states = self.tokenizer._validate(states)
+        elif states.ndim != 2 or states.shape[1] != 96 or states.dtype != torch.long:
+            raise ValueError("hot-path Cube4 states must be int64 [batch, 96]")
+        colours = states.index_select(1, self.piece_positions).reshape(states.shape[0], 56, 3)
+        colours = colours.masked_fill(~self.piece_mask.unsqueeze(0), 0)
+        ids = colours + self.local_offsets.view(1, 1, 3)
         local = self.local_value_embedding(ids)
-        local = local * encoded.mask.view(1, 56, 3, 1)
+        local = local * self.piece_mask.view(1, 56, 3, 1)
         pieces = self.piece_projection(local.reshape(states.shape[0], 56, -1))
         pieces = pieces + self.piece_position_embedding(self.piece_indices).unsqueeze(0)
-        pieces = pieces + self.piece_type_embedding(encoded.types).unsqueeze(0)
+        pieces = pieces + self.piece_type_embedding(self.piece_types).unsqueeze(0)
         # Fixed, allocation-free 56 -> 4 reduction; every register owns 14 pieces.
         return self.input_norm(pieces.reshape(states.shape[0], 4, 14, -1).mean(dim=2))
 

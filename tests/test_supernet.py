@@ -21,7 +21,7 @@ def test_route_parameters_are_complete_and_near_zero_highway() -> None:
     assert route.position_embeddings.shape == (4, 64)
     assert route.local_transition_gates.shape == (4,)
     assert route.activity_logit.shape == ()
-    assert torch.sigmoid(route.route_gate_logit).item() < 0.01
+    assert torch.sigmoid(route.route_gate_logit).item() < 0.05
 
 
 def test_base_core_and_sequential_routes_preserve_shape_and_gradients() -> None:
@@ -36,6 +36,7 @@ def test_base_core_and_sequential_routes_preserve_shape_and_gradients() -> None:
     assert hidden.grad is not None
     assert model.cells[0].q.weight.grad is not None
     assert model.routes[0].route_gate_logit.grad is not None
+    assert model.routes[0].activity_logit.grad is not None
 
 
 def test_route_order_is_non_commutative_on_same_evolving_state() -> None:
@@ -59,6 +60,13 @@ def test_static_pruned_schedule_uses_gate_activity_and_latency_budget() -> None:
     schedule = model.compile_schedule(max_cell_calls=7, minimum_routes=1)
     assert schedule == (4, 7)
     assert sum(len(model.routes[index].spec.cells) for index in schedule) <= 7
+
+
+def test_compiled_schedule_only_prunes_previous_survivors() -> None:
+    model = RecurrentChainSupernet(SupernetConfig())
+    first = model.compile_schedule(max_cell_calls=12)
+    second = model.compile_schedule(max_cell_calls=6, candidate_route_ids=first)
+    assert set(second).issubset(first)
 
 
 def test_supernet_parameter_budget_is_below_one_million() -> None:

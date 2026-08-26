@@ -34,3 +34,8 @@ def test_piece_tokenizer_rejects_invalid_states() -> None:
         else:
             raise AssertionError("invalid state was accepted")
 
+
+def test_unchecked_tokenizer_matches_validated_path() -> None:
+    tokenizer = Cube4PieceTokenizer()
+    states = (torch.arange(192) % 6).reshape(2, 96)
+    assert torch.equal(tokenizer.encode(states).colours, tokenizer.encode_unchecked(states).colours)

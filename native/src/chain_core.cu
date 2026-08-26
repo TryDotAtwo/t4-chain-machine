@@ -28,7 +28,7 @@ __global__ void chain(ChainCoreArgs a){extern __shared__ __align__(16) unsigned 
   for(int i=threadIdx.x;i<Q;i+=blockDim.x){int p=group*P+i/(T*W);if(p<a.parent_count)a.output[p*T*W+i%(T*W)]=x[i];}__syncthreads();
  }}
 }
-cudaError_t configure_chain_core(){return cudaFuncSetAttribute(chain,cudaFuncAttributeMaxDynamicSharedMemorySize,Sm75PersistentLayout::kDynamicSharedBytes);}
+cudaError_t configure_chain_core(){auto e=cudaFuncSetAttribute(chain,cudaFuncAttributeMaxDynamicSharedMemorySize,Sm75PersistentLayout::kDynamicSharedBytes);return e==cudaSuccess?cudaFuncSetAttribute(chain,cudaFuncAttributePreferredSharedMemoryCarveout,100):e;}
 cudaError_t launch_chain_core(const ChainCoreArgs&a,cudaStream_t s){if(!a.hidden||!a.step_embeddings||!a.attention_norms||!a.q_weights||!a.k_weights||!a.v_weights||!a.o_weights||!a.mlp_norms||!a.gate_packed||!a.gate_scales||!a.up_packed||!a.up_scales||!a.down_packed||!a.down_scales||!a.cell_ids||!a.attention_gates||!a.mlp_gates||!a.route_embeddings||!a.step_flags||!a.route_gates||!a.output||a.parent_count<=0||a.sm_count<=0||a.step_count<=0||a.cell_count<=0)return cudaErrorInvalidValue;int tiles=(a.parent_count+P-1)/P,blocks=std::min(a.sm_count,tiles);chain<<<blocks,Sm75PersistentLayout::kThreads,Sm75PersistentLayout::kDynamicSharedBytes,s>>>(a);return cudaGetLastError();}
 }
 
