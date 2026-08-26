@@ -42,10 +42,27 @@ struct alignas(16) GqaAttentionArgs {
 
 static_assert(sizeof(GqaAttentionArgs) == 64, "GQA attention ABI drift");
 
+struct alignas(16) Mxfp4SwiGluArgs {
+  const half* hidden;
+  const std::uint8_t* gate_packed;
+  const std::uint8_t* gate_scales;
+  const std::uint8_t* up_packed;
+  const std::uint8_t* up_scales;
+  const std::uint8_t* down_packed;
+  const std::uint8_t* down_scales;
+  half* output;
+  int parent_count;
+  int sm_count;
+};
+
+static_assert(sizeof(Mxfp4SwiGluArgs) == 80, "MXFP4 SwiGLU ABI drift");
+
 cudaError_t launch_mxfp4_wmma(const Mxfp4LinearArgs& args, cudaStream_t stream);
 cudaError_t configure_route_finalize();
 cudaError_t launch_route_finalize(const RouteFinalizeArgs& args, cudaStream_t stream);
 cudaError_t configure_gqa_attention();
 cudaError_t launch_gqa_attention(const GqaAttentionArgs& args, cudaStream_t stream);
+cudaError_t configure_mxfp4_swiglu();
+cudaError_t launch_mxfp4_swiglu(const Mxfp4SwiGluArgs& args, cudaStream_t stream);
 
 }  // namespace t4chain
