@@ -70,6 +70,39 @@ struct alignas(16) PhysicalCellArgs {
 
 static_assert(sizeof(PhysicalCellArgs) == 144, "physical-cell ABI drift");
 
+// A compiled learned chain. Weight libraries are contiguous in cell-major order;
+// embeddings, norms, gates, and cell ids are step-major. One launch keeps the state in
+// the CTA across every scheduled cell.
+struct alignas(16) ChainCoreArgs {
+  const half* hidden;
+  const half* step_embeddings;
+  const half* attention_norms;
+  const half* q_weights;
+  const half* k_weights;
+  const half* v_weights;
+  const half* o_weights;
+  const half* mlp_norms;
+  const std::uint8_t* gate_packed;
+  const std::uint8_t* gate_scales;
+  const std::uint8_t* up_packed;
+  const std::uint8_t* up_scales;
+  const std::uint8_t* down_packed;
+  const std::uint8_t* down_scales;
+  const std::uint8_t* cell_ids;
+  const float* attention_gates;
+  const float* mlp_gates;
+  const half* route_embeddings;
+  const std::uint8_t* step_flags;
+  const float* route_gates;
+  half* output;
+  int parent_count;
+  int sm_count;
+  int step_count;
+  int cell_count;
+};
+
+static_assert(sizeof(ChainCoreArgs) == 192, "chain-core ABI drift");
+
 cudaError_t launch_mxfp4_wmma(const Mxfp4LinearArgs& args, cudaStream_t stream);
 cudaError_t configure_route_finalize();
 cudaError_t launch_route_finalize(const RouteFinalizeArgs& args, cudaStream_t stream);
@@ -79,5 +112,7 @@ cudaError_t configure_mxfp4_swiglu();
 cudaError_t launch_mxfp4_swiglu(const Mxfp4SwiGluArgs& args, cudaStream_t stream);
 cudaError_t configure_physical_cell();
 cudaError_t launch_physical_cell(const PhysicalCellArgs& args, cudaStream_t stream);
+cudaError_t configure_chain_core();
+cudaError_t launch_chain_core(const ChainCoreArgs& args, cudaStream_t stream);
 
 }  // namespace t4chain

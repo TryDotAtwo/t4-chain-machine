@@ -17,6 +17,75 @@ RELEASE_ARCHITECTURE = "t4-cacheloop-cube4-v1"
 _CORE_FFN = re.compile(r"^core\.cells\.\d+\.(gate|up|down)\.weight$")
 
 
+def _bytes(tensor: torch.Tensor, dtype: torch.dtype) -> bytes:
+    return tensor.detach().cpu().to(dtype).contiguous().numpy().tobytes()
+
+
+def _native_chain_payloads(
+    model: T4CacheLoopModel, schedule: tuple[int, ...]
+) -> tuple[dict[str, bytes], dict]:
+    core = model.core
+    catalog = build_pair_route_catalog(core.config.physical_cells)
+    cells: list[int] = []
+    embeddings: list[torch.Tensor] = []
+    attention_norms: list[torch.Tensor] = []
+    mlp_norms: list[torch.Tensor] = []
+    attention_gates: list[torch.Tensor] = []
+    mlp_gates: list[torch.Tensor] = []
+    route_embeddings: list[torch.Tensor] = []
+    flags: list[int] = []
+    route_gates: list[torch.Tensor] = []
+    zero = torch.zeros(core.config.width)
+
+    for cell_id in range(core.config.physical_cells):
+        for step in range(core.config.base_steps):
+            call = cell_id * core.config.base_steps + step
+            cells.append(cell_id)
+            embeddings.append(core.step_embeddings[step])
+            attention_norms.append(core.base_attention_norms[call].weight)
+            mlp_norms.append(core.base_mlp_norms[call].weight)
+            attention_gates.append(core.base_attention_gates[cell_id, step])
+            mlp_gates.append(core.base_mlp_gates[cell_id, step])
+            route_embeddings.append(zero)
+            flags.append(0)
+            route_gates.append(torch.tensor(0.0))
+
+    for route_id in schedule:
+        route = core.routes[route_id]
+        for position, cell_id in enumerate(catalog[route_id].cells):
+            cells.append(cell_id)
+            embeddings.append(route.position_embeddings[position])
+            attention_norms.append(route.norm.weight)
+            mlp_norms.append(route.norm.weight)
+            attention_gates.append(route.local_transition_gates[position])
+            mlp_gates.append(route.local_transition_gates[position])
+            route_embeddings.append(route.route_embedding if position == 0 else zero)
+            flags.append((1 if position == 0 else 0) | (2 if position + 1 == len(route.spec.cells) else 0))
+            route_gates.append(torch.sigmoid(route.route_gate_logit) if position + 1 == len(route.spec.cells) else torch.tensor(0.0))
+
+    cell_ids = bytes(cells)
+    step_flags = bytes(flags)
+    stack = lambda values: torch.stack([value.detach().cpu() for value in values])
+    payloads = {
+        "cell_ids.u8.bin": cell_ids,
+        "step_flags.u8.bin": step_flags,
+        "step_embeddings.fp16.bin": _bytes(stack(embeddings), torch.float16),
+        "attention_norms.fp16.bin": _bytes(stack(attention_norms), torch.float16),
+        "mlp_norms.fp16.bin": _bytes(stack(mlp_norms), torch.float16),
+        "attention_gates.f32.bin": _bytes(stack(attention_gates), torch.float32),
+        "mlp_gates.f32.bin": _bytes(stack(mlp_gates), torch.float32),
+        "route_embeddings.fp16.bin": _bytes(stack(route_embeddings), torch.float16),
+        "route_gates.f32.bin": _bytes(stack(route_gates), torch.float32),
+    }
+    metadata = {
+        "step_count": len(cells),
+        "base_step_count": core.config.physical_cells * core.config.base_steps,
+        "route_step_count": len(cells) - core.config.physical_cells * core.config.base_steps,
+        "files": {name: {"bytes": len(data), "sha256": _hash(data)} for name, data in payloads.items()},
+    }
+    return payloads, metadata
+
+
 def _hash(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
@@ -66,6 +135,7 @@ def export_t4_release(
         weight_offset += len(values)
         tensors.append(entry)
     weights, scales = b"".join(weight_chunks), b"".join(scale_chunks)
+    native_payloads, native_metadata = _native_chain_payloads(model, schedule)
     manifest = {
         "architecture": RELEASE_ARCHITECTURE,
         "format_version": 1,
@@ -79,9 +149,12 @@ def export_t4_release(
         },
         "tensors": tensors,
         "hashes": {"weights_sha256": _hash(weights), "scales_sha256": _hash(scales)},
+        "native_chain_core": native_metadata,
     }
     (output / "weights.bin").write_bytes(weights)
     (output / "scales.e8m0.bin").write_bytes(scales)
+    for name, payload in native_payloads.items():
+        (output / name).write_bytes(payload)
     (output / "manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )

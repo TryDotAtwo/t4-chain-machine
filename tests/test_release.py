@@ -47,3 +47,33 @@ def test_manifest_is_deterministic(tmp_path) -> None:
     second = export_t4_release(model, (0,), tmp_path / "b")
     assert first["hashes"] == second["hashes"]
     assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def test_release_compiles_exact_native_base_and_route_tape(tmp_path) -> None:
+    model = T4CacheLoopModel(T4ModelConfig())
+    schedule = (0, 22)
+    manifest = export_t4_release(model, schedule, tmp_path)
+    native = manifest["native_chain_core"]
+    expected_route_steps = sum(len(model.core.routes[index].spec.cells) for index in schedule)
+    assert native["base_step_count"] == 24
+    assert native["route_step_count"] == expected_route_steps
+    assert native["step_count"] == 24 + expected_route_steps
+    flags = (tmp_path / "step_flags.u8.bin").read_bytes()
+    assert flags[:24] == bytes(24)
+    cursor = 24
+    for route_id in schedule:
+        length = len(model.core.routes[route_id].spec.cells)
+        assert flags[cursor] & 1
+        assert flags[cursor + length - 1] & 2
+        assert all(not (flag & 1) for flag in flags[cursor + 1 : cursor + length])
+        cursor += length
+    for name, entry in native["files"].items():
+        payload = (tmp_path / name).read_bytes()
+        assert len(payload) == entry["bytes"]
+        assert _sha256(payload) == entry["sha256"]
+
+
+def _sha256(payload: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(payload).hexdigest()

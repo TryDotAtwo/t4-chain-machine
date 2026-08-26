@@ -1,6 +1,8 @@
 import json
+import torch
 
-from scripts.train_2xt4 import build_parser, run
+from scripts.train_2xt4 import _legal_scramble_batch, build_parser, run
+from t4chain.cube4_moves import Cube4Moves
 
 
 def test_cpu_smoke_train_exports_metrics_and_model(tmp_path) -> None:
@@ -26,3 +28,15 @@ def test_cpu_smoke_train_exports_metrics_and_model(tmp_path) -> None:
     assert (tmp_path / "manifest.json").exists()
     persisted = json.loads((tmp_path / "training_metrics.json").read_text(encoding="utf-8"))
     assert persisted["world_size"] == 1
+
+
+def test_online_scrambles_are_reachable_colour_preserving_states() -> None:
+    moves = Cube4Moves.from_json("_teacher_dataset/generators/p002.json")
+    torch.manual_seed(3)
+    states, targets = _legal_scramble_batch(32, torch.device("cpu"), moves, 12)
+    assert states.shape == (32, 96)
+    assert targets.shape == (32, 24)
+    counts = torch.stack([(states == colour).sum(1) for colour in range(6)], dim=1)
+    assert torch.equal(counts, torch.full_like(counts, 16))
+    solved = (torch.arange(96) // 16).expand_as(states)
+    assert torch.all(torch.any(states != solved, dim=1))

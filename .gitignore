@@ -11,6 +11,8 @@ kaggle-source-dataset/src/
 kaggle-source-dataset/scripts/
 kaggle-source-dataset/native/
 kaggle-source-dataset/pyproject.toml
+kaggle-source-dataset/generators/
+kaggle-source-dataset/source_version.txt
 test_results/kaggle_t4_chain_v1/
 test_results/kaggle_t4_chain_v2/
 test_results/kaggle_t4_chain_v3/
@@ -26,6 +28,13 @@ test_results/kaggle_t4_chain_v12/
 test_results/kaggle_t4_chain_v13/
 test_results/kaggle_t4_chain_v14/
 test_results/kaggle_t4_chain_v15/
+test_results/kaggle_t4_chain_v16/
+test_results/kaggle_t4_chain_v17/
+test_results/kaggle_t4_chain_v18/
+test_results/kaggle_t4_chain_v19/
+test_results/kaggle_t4_chain_v20/
+test_results/kaggle_t4_chain_v21/
+test_results/kaggle_t4_chain_v22/
 test_results/kaggle_t4_chain_v10/
 test_results/kaggle_t4_chain_v5/
 test_results/kaggle_t4_chain_v6/

@@ -11,6 +11,7 @@ import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel
 
 from t4chain.full_model import T4CacheLoopModel, T4ModelConfig
+from t4chain.cube4_moves import Cube4Moves
 from t4chain.distillation import DistillationObjective
 from t4chain.release import export_t4_release
 from t4chain.routes import build_pair_route_catalog
@@ -32,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data", type=Path, help="torch .pt dict with states, targets, optional depths")
     parser.add_argument("--teacher-checkpoint", type=Path, help="published Cube4 transformer model.pth")
     parser.add_argument("--synthetic", action="store_true", help="hardware smoke data, not puzzle training")
+    parser.add_argument("--legal-scrambles", action="store_true", help="generate reachable p002 scrambles online")
+    parser.add_argument("--moves-json", type=Path, help="p002.json used by --legal-scrambles")
+    parser.add_argument("--max-scramble-depth", type=int, default=64)
     parser.add_argument("--output", type=Path, default=Path("exports/latest"))
     return parser
 
@@ -59,6 +63,26 @@ def _synthetic_batch(batch_size: int, device: torch.device) -> tuple[torch.Tenso
     return state, base + offsets
 
 
+def _legal_scramble_batch(
+    batch_size: int, device: torch.device, moves: Cube4Moves, max_depth: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    if max_depth <= 0:
+        raise ValueError("max scramble depth must be positive")
+    state = (torch.arange(96, device=device) // 16).expand(batch_size, -1).clone()
+    depths = torch.randint(1, max_depth + 1, (batch_size,), device=device)
+    previous = torch.full((batch_size,), -1, dtype=torch.long, device=device)
+    permutations = moves.permutations.to(device)
+    for step in range(max_depth):
+        actions = torch.randint(0, 24, (batch_size,), device=device)
+        inverse = previous ^ 1
+        actions = torch.where(actions == inverse, (actions + 2) % 24, actions)
+        candidate = torch.gather(state, 1, permutations[actions])
+        active = (step < depths).unsqueeze(1)
+        state = torch.where(active, candidate, state)
+        previous = torch.where(active.squeeze(1), actions, previous)
+    return state, torch.zeros((batch_size, 24), device=device)
+
+
 def _load_data(path: Path, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
     payload = torch.load(path, map_location="cpu", weights_only=True)
     states = payload["states"]
@@ -69,8 +93,10 @@ def _load_data(path: Path, device: torch.device) -> tuple[torch.Tensor, torch.Te
 
 
 def run(args: argparse.Namespace) -> dict:
-    if not args.synthetic and args.data is None:
-        raise ValueError("provide --data for real training or explicitly select --synthetic")
+    if sum((bool(args.synthetic), args.data is not None, bool(args.legal_scrambles))) != 1:
+        raise ValueError("select exactly one of --data, --legal-scrambles, or --synthetic")
+    if args.legal_scrambles and (args.moves_json is None or args.teacher_checkpoint is None):
+        raise ValueError("legal scrambles require --moves-json and --teacher-checkpoint")
     torch.manual_seed(args.seed)
     device, rank, world_size, distributed = _setup_device(args.device)
     config = T4ModelConfig(activation_checkpointing=device.type == "cuda")
@@ -100,6 +126,7 @@ def run(args: argparse.Namespace) -> dict:
     optimizer = torch.optim.AdamW(optimizer_parameters, lr=args.learning_rate)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
     dataset = None if args.data is None else _load_data(args.data, device)
+    moves = Cube4Moves.from_json(args.moves_json).to(device) if args.legal_scrambles else None
     processed = 0
     started = time.perf_counter()
     last_metrics: dict[str, float] = {}
@@ -112,7 +139,9 @@ def run(args: argparse.Namespace) -> dict:
             segment_routes[(start_route + offset) % len(segment_routes)]
             for offset in range(min(args.route_count, len(segment_routes)))
         )
-        if dataset is None:
+        if moves is not None:
+            state, target = _legal_scramble_batch(args.batch_size, device, moves, args.max_scramble_depth)
+        elif dataset is None:
             state, target = _synthetic_batch(args.batch_size, device)
         else:
             states, targets = dataset
@@ -147,6 +176,7 @@ def run(args: argparse.Namespace) -> dict:
         "measured": True,
         "measurement_scope": f"{world_size}x{device.type}",
         "synthetic": bool(args.synthetic),
+        "legal_scrambles": bool(args.legal_scrambles),
         "steps": args.steps,
         "world_size": world_size,
         "parents_per_second": global_parents / elapsed,
