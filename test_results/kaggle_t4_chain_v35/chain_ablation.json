@@ -1,0 +1,20 @@
+{
+  "learned": 210.95789909362793,
+  "no_chains": 211.0212059020996,
+  "shuffled": 210.9583339691162,
+  "random_cells": 211.01840591430664,
+  "random_lengths": 211.0201015472412,
+  "reversed": 210.95913124084473,
+  "cyclic": 210.95807647705078,
+  "learned_wins_vs_no_chains": 8,
+  "held_out_batches": 8,
+  "learned_route_ids": [
+    3,
+    6,
+    7,
+    13,
+    112,
+    117,
+    192
+  ]
+}

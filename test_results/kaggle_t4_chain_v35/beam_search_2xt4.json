@@ -1,0 +1,127 @@
+{
+  "status": "measured_matched_2xt4_beam_search",
+  "world_size": 2,
+  "gpus": [
+    "Tesla T4",
+    "Tesla T4"
+  ],
+  "rows": [
+    {
+      "model": "teacher",
+      "beam_per_gpu": 1024,
+      "depth": 20,
+      "expanded_parents": 40960,
+      "evaluator_ms_max_rank": 1312.293212890625,
+      "search_ms_max_rank": 1312.043701171875,
+      "evaluator_parents_per_second": 31212.536647794026,
+      "end_to_end_parents_per_second": 31218.472344645117,
+      "checksum": 0.0
+    },
+    {
+      "model": "chain",
+      "beam_per_gpu": 1024,
+      "depth": 20,
+      "expanded_parents": 40960,
+      "evaluator_ms_max_rank": 235.86611938476562,
+      "search_ms_max_rank": 239.24716186523438,
+      "evaluator_parents_per_second": 173657.83651692016,
+      "end_to_end_parents_per_second": 171203.7028178933,
+      "checksum": 3876.0
+    },
+    {
+      "model": "teacher",
+      "beam_per_gpu": 2048,
+      "depth": 20,
+      "expanded_parents": 81920,
+      "evaluator_ms_max_rank": 2698.006103515625,
+      "search_ms_max_rank": 2701.674560546875,
+      "evaluator_parents_per_second": 30363.163335047502,
+      "end_to_end_parents_per_second": 30321.93484600073,
+      "checksum": 0.0
+    },
+    {
+      "model": "chain",
+      "beam_per_gpu": 2048,
+      "depth": 20,
+      "expanded_parents": 81920,
+      "evaluator_ms_max_rank": 473.5530090332031,
+      "search_ms_max_rank": 503.1664733886719,
+      "evaluator_parents_per_second": 172990.1371912858,
+      "end_to_end_parents_per_second": 162808.93965031876,
+      "checksum": 18782.0
+    },
+    {
+      "model": "teacher",
+      "beam_per_gpu": 4096,
+      "depth": 20,
+      "expanded_parents": 163840,
+      "evaluator_ms_max_rank": 5375.083984375,
+      "search_ms_max_rank": 5155.0615234375,
+      "evaluator_parents_per_second": 30481.384193488255,
+      "end_to_end_parents_per_second": 31782.355895288743,
+      "checksum": 0.0
+    },
+    {
+      "model": "chain",
+      "beam_per_gpu": 4096,
+      "depth": 20,
+      "expanded_parents": 163840,
+      "evaluator_ms_max_rank": 880.1361694335938,
+      "search_ms_max_rank": 892.0181274414062,
+      "evaluator_parents_per_second": 186153.0132382109,
+      "end_to_end_parents_per_second": 183673.39738929478,
+      "checksum": 39328.0
+    }
+  ],
+  "speedups": [
+    {
+      "beam_per_gpu": 1024,
+      "evaluator_speedup": 5.563720708652931,
+      "end_to_end_speedup": 5.484051267078088
+    },
+    {
+      "beam_per_gpu": 2048,
+      "evaluator_speedup": 5.697368725465019,
+      "end_to_end_speedup": 5.369345342808565
+    },
+    {
+      "beam_per_gpu": 4096,
+      "evaluator_speedup": 6.107104981078215,
+      "end_to_end_speedup": 5.779099510257564
+    }
+  ],
+  "chain_solves": [
+    {
+      "scramble_depth": 1,
+      "solved": true,
+      "replay_valid": true,
+      "solution_depth": 1,
+      "expanded_parents": 1,
+      "wall_s": 0.09550597699990249
+    },
+    {
+      "scramble_depth": 2,
+      "solved": true,
+      "replay_valid": true,
+      "solution_depth": 2,
+      "expanded_parents": 25,
+      "wall_s": 0.02019428800008427
+    },
+    {
+      "scramble_depth": 3,
+      "solved": true,
+      "replay_valid": true,
+      "solution_depth": 3,
+      "expanded_parents": 601,
+      "wall_s": 0.035362256999974306
+    },
+    {
+      "scramble_depth": 4,
+      "solved": true,
+      "replay_valid": true,
+      "solution_depth": 4,
+      "expanded_parents": 4697,
+      "wall_s": 0.06993938400000843
+    }
+  ]
+}

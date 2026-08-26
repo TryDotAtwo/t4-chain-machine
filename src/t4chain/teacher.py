@@ -83,9 +83,17 @@ class Cube4TransformerTeacher(nn.Module):
         return hidden[:, 1:].reshape(hidden.shape[0], 4, 14, hidden.shape[-1]).mean(dim=2)
 
     def forward(
-        self, states: torch.Tensor, *, return_anchors: bool = False
+        self,
+        states: torch.Tensor,
+        *,
+        return_anchors: bool = False,
+        validate_states: bool = True,
     ) -> torch.Tensor | tuple[torch.Tensor, dict[str, torch.Tensor]]:
-        encoded = self.tokenizer.encode(states)
+        encoded = (
+            self.tokenizer.encode(states)
+            if validate_states
+            else self.tokenizer.encode_unchecked(states)
+        )
         ids = encoded.colours + self.local_offsets.view(1, 1, 3)
         local = self.local_value_embedding(ids) * encoded.mask.view(1, 56, 3, 1)
         hidden = self.piece_projection(local.reshape(states.shape[0], 56, -1))
