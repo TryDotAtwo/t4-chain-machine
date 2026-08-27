@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -26,6 +27,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--freeze-base-after-warmup", action="store_true")
     parser.add_argument("--batch-size", type=int, default=512, help="per-rank parent states")
     parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--lr-schedule", choices=("constant", "cosine"), default="constant")
+    parser.add_argument("--warmup-steps", type=int, default=0)
+    parser.add_argument("--progress-every", type=int, default=0)
     parser.add_argument("--ranking-weight", type=float, default=0.1)
     parser.add_argument("--gradient-clip", type=float, default=1.0)
     parser.add_argument("--route-count", type=int, default=4, help="routes executed per cache-segment microbatch")
@@ -106,6 +110,8 @@ def run(args: argparse.Namespace) -> dict:
         raise ValueError("select exactly one of --data, --legal-scrambles, or --synthetic")
     if args.legal_scrambles and (args.moves_json is None or args.teacher_checkpoint is None):
         raise ValueError("legal scrambles require --moves-json and --teacher-checkpoint")
+    if not 0 <= args.warmup_steps < args.steps:
+        raise ValueError("warmup steps must be non-negative and below total steps")
     torch.manual_seed(args.seed)
     device, rank, world_size, distributed = _setup_device(args.device)
     config = T4ModelConfig(activation_checkpointing=device.type == "cuda")
@@ -159,6 +165,14 @@ def run(args: argparse.Namespace) -> dict:
         ],
         lr=args.learning_rate,
     )
+    def lr_factor(step: int) -> float:
+        if args.warmup_steps and step < args.warmup_steps:
+            return (step + 1) / args.warmup_steps
+        if args.lr_schedule == "constant":
+            return 1.0
+        progress = (step - args.warmup_steps) / max(1, args.steps - args.warmup_steps)
+        return 0.1 + 0.9 * 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_factor)
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
     dataset = None if args.data is None else _load_data(args.data, device)
     moves = Cube4Moves.from_json(args.moves_json).to(device) if args.legal_scrambles else None
@@ -206,7 +220,13 @@ def run(args: argparse.Namespace) -> dict:
         torch.nn.utils.clip_grad_norm_(trainable.parameters(), args.gradient_clip)
         scaler.step(optimizer)
         scaler.update()
+        scheduler.step()
         processed += state.shape[0]
+        if rank == 0 and args.progress_every > 0 and (step + 1) % args.progress_every == 0:
+            print(json.dumps({
+                "phase": "training", "step": step + 1, "steps": args.steps,
+                "loss": float(loss.detach()), "lr": optimizer.param_groups[0]["lr"],
+            }), flush=True)
     recovery_metrics: list[dict] = []
     final_schedule = None
     prune_stages = [int(value) for value in args.prune_stages.split(",") if value]
@@ -297,6 +317,7 @@ def run(args: argparse.Namespace) -> dict:
                 scaler.unscale_(optimizer)
                 torch.nn.utils.clip_grad_norm_(trainable.parameters(), args.gradient_clip)
                 scaler.step(optimizer); scaler.update()
+                scheduler.step()
                 recovery_loss = float(loss.detach())
                 processed += state.shape[0]
             recovery_metrics.append({
@@ -330,6 +351,9 @@ def run(args: argparse.Namespace) -> dict:
         "routes_per_microbatch": args.route_count,
         "teacher_checkpoint_sha256": None if teacher is None else teacher.checkpoint_sha256,
         "elapsed_seconds": elapsed,
+        "lr_schedule": args.lr_schedule,
+        "warmup_steps": args.warmup_steps,
+        "final_learning_rate": optimizer.param_groups[0]["lr"],
         **last_metrics,
     }
     if rank == 0:

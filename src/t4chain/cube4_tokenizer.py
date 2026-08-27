@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import torch
+from torch import nn
 
 
 CUBE4_POSITIONS = torch.tensor(
@@ -42,12 +43,14 @@ class EncodedCube4:
     types: torch.Tensor
 
 
-class Cube4PieceTokenizer:
+class Cube4PieceTokenizer(nn.Module):
     """Reversible 96-facelet to 56-piece tokenizer matching CayleyPy's layout."""
 
-    positions = CUBE4_POSITIONS
-    mask = CUBE4_MASK
-    types = CUBE4_TYPES
+    def __init__(self) -> None:
+        super().__init__()
+        self.register_buffer("positions", CUBE4_POSITIONS.clone(), persistent=False)
+        self.register_buffer("mask", CUBE4_MASK.clone(), persistent=False)
+        self.register_buffer("types", CUBE4_TYPES.clone(), persistent=False)
 
     @staticmethod
     def _validate(states: torch.Tensor) -> torch.Tensor:

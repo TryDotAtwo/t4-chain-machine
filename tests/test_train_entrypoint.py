@@ -49,3 +49,13 @@ def test_online_scrambles_are_reachable_colour_preserving_states() -> None:
     assert torch.equal(counts, torch.full_like(counts, 16))
     solved = (torch.arange(96) // 16).expand_as(states)
     assert torch.all(torch.any(states != solved, dim=1))
+
+
+def test_production_parser_accepts_cosine_schedule_and_progress_interval() -> None:
+    args = build_parser().parse_args(
+        ["--synthetic", "--lr-schedule", "cosine", "--warmup-steps", "100", "--progress-every", "250"]
+    )
+
+    assert args.lr_schedule == "cosine"
+    assert args.warmup_steps == 100
+    assert args.progress_every == 250

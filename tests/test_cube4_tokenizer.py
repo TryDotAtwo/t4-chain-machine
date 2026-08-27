@@ -39,3 +39,10 @@ def test_unchecked_tokenizer_matches_validated_path() -> None:
     tokenizer = Cube4PieceTokenizer()
     states = (torch.arange(192) % 6).reshape(2, 96)
     assert torch.equal(tokenizer.encode(states).colours, tokenizer.encode_unchecked(states).colours)
+
+
+def test_tokenizer_tables_are_nonpersistent_module_buffers() -> None:
+    tokenizer = Cube4PieceTokenizer()
+
+    assert set(dict(tokenizer.named_buffers())) == {"positions", "mask", "types"}
+    assert tokenizer.state_dict() == {}

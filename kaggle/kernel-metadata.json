@@ -1,7 +1,7 @@
 {
-  "id": "trydotatwo/t4-chain-machine-2xt4-cube4",
-  "title": "T4 Chain Machine 2xT4 Cube4",
-  "code_file": "t4_chain_machine_2xt4.ipynb",
+  "id": "trydotatwo/t4-chain-machine-full-quality-2xt4",
+  "title": "T4 Chain Machine Full Quality 2xT4",
+  "code_file": "t4_chain_quality_only_2xt4.ipynb",
   "language": "python",
   "kernel_type": "notebook",
   "is_private": true,
