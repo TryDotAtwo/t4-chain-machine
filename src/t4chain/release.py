@@ -94,12 +94,89 @@ def _hash(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _native_full_model_plan(model: T4CacheLoopModel, tensors: list[dict]) -> dict:
+    index = {entry["name"]: position for position, entry in enumerate(tensors)}
+
+    def tensor(name: str) -> int:
+        try:
+            return index[name]
+        except KeyError as error:
+            raise ValueError(f"native full-model tensor is missing: {name}") from error
+
+    def block(prefix: str) -> dict[str, int]:
+        return {
+            "norm_a": tensor(f"{prefix}.norm_a.weight"),
+            "q": tensor(f"{prefix}.q.weight"),
+            "k": tensor(f"{prefix}.k.weight"),
+            "v": tensor(f"{prefix}.v.weight"),
+            "o": tensor(f"{prefix}.o.weight"),
+            "norm_m": tensor(f"{prefix}.norm_m.weight"),
+            "gate": tensor(f"{prefix}.gate.weight"),
+            "up": tensor(f"{prefix}.up.weight"),
+            "down": tensor(f"{prefix}.down.weight"),
+        }
+
+    def core_cell(prefix: str) -> dict[str, int]:
+        return {
+            "q": tensor(f"{prefix}.q.weight"),
+            "k": tensor(f"{prefix}.k.weight"),
+            "v": tensor(f"{prefix}.v.weight"),
+            "o": tensor(f"{prefix}.o.weight"),
+            "gate": tensor(f"{prefix}.gate.weight"),
+            "up": tensor(f"{prefix}.up.weight"),
+            "down": tensor(f"{prefix}.down.weight"),
+        }
+
+    config = model.config
+    return {
+        "tokens": config.sequence_tokens,
+        "widths": [
+            config.outer_width,
+            config.middle_width,
+            config.core_width,
+            config.middle_width,
+            config.outer_width,
+        ],
+        "ffn_widths": [config.outer_ffn, config.middle_ffn, config.core_ffn],
+        "head_dim": config.head_dim,
+        "stem": {
+            "local_value_embedding": tensor("local_value_embedding.weight"),
+            "piece_projection": tensor("piece_projection.weight"),
+            "piece_position_embedding": tensor("piece_position_embedding.weight"),
+            "piece_type_embedding": tensor("piece_type_embedding.weight"),
+            "cls_token": tensor("cls_token"),
+            "input_norm": tensor("input_norm.weight"),
+        },
+        "entry_outer": [block(f"entry_outer.{i}") for i in range(config.outer_blocks_per_side)],
+        "entry_middle": [block(f"entry_middle.{i}") for i in range(config.middle_blocks_per_side)],
+        "core_cells": [core_cell(f"core.cells.{i}") for i in range(config.physical_cells)],
+        "core_base_calls": config.physical_cells * config.base_steps,
+        "exit_middle": [block(f"exit_middle.{i}") for i in range(config.middle_blocks_per_side)],
+        "exit_outer": [block(f"exit_outer.{i}") for i in range(config.outer_blocks_per_side)],
+        "projections": {
+            "down_outer_middle": tensor("down_outer_middle.weight"),
+            "down_middle_core": tensor("down_middle_core.weight"),
+            "up_core_middle": tensor("up_core_middle.weight"),
+            "up_middle_outer": tensor("up_middle_outer.weight"),
+        },
+        "skips": {
+            "middle_skip_logit": tensor("middle_skip_logit"),
+            "outer_skip_logit": tensor("outer_skip_logit"),
+        },
+        "head": {
+            "final_norm": tensor("final_norm.weight"),
+            "output": tensor("output.weight"),
+            "pool": "terminal_cls",
+        },
+    }
+
+
 def export_t4_release(
     model: T4CacheLoopModel,
     schedule: tuple[int, ...],
     directory: str | Path,
 ) -> dict:
-    catalog = build_pair_route_catalog()
+    catalog = build_pair_route_catalog(model.config.physical_cells)
     if any(index < 0 or index >= len(catalog) for index in schedule):
         raise ValueError("release schedule contains an unknown route")
     output = Path(directory)
@@ -154,6 +231,13 @@ def export_t4_release(
         "tensors": tensors,
         "hashes": {"weights_sha256": _hash(weights), "scales_sha256": _hash(scales)},
         "native_chain_core": native_metadata,
+        "native_e2e57": {
+            "base_step_count": native_metadata["base_step_count"],
+            "route_step_offset": native_metadata["base_step_count"],
+            "route_step_count": native_metadata["route_step_count"],
+            "full_model_includes_routes": True,
+        },
+        "native_full_model": _native_full_model_plan(model, tensors),
     }
     (output / "weights.bin").write_bytes(weights)
     (output / "scales.e8m0.bin").write_bytes(scales)

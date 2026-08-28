@@ -14,22 +14,29 @@ from .supernet import RecurrentChainSupernet, SupernetConfig
 
 @dataclass(frozen=True, slots=True)
 class T4ModelConfig:
-    outer_width: int = 96
-    middle_width: int = 80
-    core_width: int = 64
-    outer_ffn: int = 128
-    middle_ffn: int = 112
-    head_dim: int = 16
-    registers: int = 4
+    outer_width: int = 384
+    middle_width: int = 256
+    core_width: int = 256
+    outer_ffn: int = 1024
+    middle_ffn: int = 768
+    core_ffn: int = 768
+    head_dim: int = 32
+    sequence_tokens: int = 57
+    outer_blocks_per_side: int = 2
+    middle_blocks_per_side: int = 1
+    physical_cells: int = 3
+    base_steps: int = 8
     output_actions: int = 24
     default_route_ids: tuple[int, ...] = ()
     activation_checkpointing: bool = False
 
     def __post_init__(self) -> None:
-        if any(width % self.head_dim for width in (self.outer_width, self.middle_width)):
-            raise ValueError("outer and middle widths must use complete tensor-core heads")
-        if self.core_width != 64 or self.registers != 4:
-            raise ValueError("the T4 core contract is four width-64 registers")
+        if any(width % self.head_dim for width in (self.outer_width, self.middle_width, self.core_width)):
+            raise ValueError("all widths must use complete tensor-core heads")
+        if self.sequence_tokens != 57:
+            raise ValueError("Cube4 chain inference preserves 56 pieces plus terminal CLS")
+        if self.outer_blocks_per_side < 1 or self.middle_blocks_per_side < 1:
+            raise ValueError("entry and exit zones require at least one block per side")
 
 
 class CausalGQASwiGLUBlock(nn.Module):
@@ -72,25 +79,41 @@ class T4CacheLoopModel(nn.Module):
         self.piece_projection = nn.Linear(3 * config.outer_width, config.outer_width, bias=False)
         self.piece_position_embedding = nn.Embedding(56, config.outer_width)
         self.piece_type_embedding = nn.Embedding(3, config.outer_width)
+        self.cls_token = nn.Parameter(torch.zeros(1, 1, config.outer_width))
         self.input_norm = nn.RMSNorm(config.outer_width)
         self.entry_outer = nn.ModuleList(
-            CausalGQASwiGLUBlock(config.outer_width, config.outer_ffn, config.head_dim) for _ in range(4)
+            CausalGQASwiGLUBlock(config.outer_width, config.outer_ffn, config.head_dim)
+            for _ in range(config.outer_blocks_per_side)
         )
         self.down_outer_middle = nn.Linear(config.outer_width, config.middle_width, bias=False)
         self.entry_middle = nn.ModuleList(
-            CausalGQASwiGLUBlock(config.middle_width, config.middle_ffn, config.head_dim) for _ in range(2)
+            CausalGQASwiGLUBlock(config.middle_width, config.middle_ffn, config.head_dim)
+            for _ in range(config.middle_blocks_per_side)
         )
         self.down_middle_core = nn.Linear(config.middle_width, config.core_width, bias=False)
-        self.core = RecurrentChainSupernet(SupernetConfig())
+        self.core = RecurrentChainSupernet(
+            SupernetConfig(
+                width=config.core_width,
+                sequence_tokens=config.sequence_tokens,
+                q_heads=config.core_width // config.head_dim,
+                kv_heads=1,
+                head_dim=config.head_dim,
+                ffn_width=config.core_ffn,
+                physical_cells=config.physical_cells,
+                base_steps=config.base_steps,
+            )
+        )
         self.up_core_middle = nn.Linear(config.core_width, config.middle_width, bias=False)
         self.middle_skip_logit = nn.Parameter(torch.tensor(0.0))
         self.exit_middle = nn.ModuleList(
-            CausalGQASwiGLUBlock(config.middle_width, config.middle_ffn, config.head_dim) for _ in range(2)
+            CausalGQASwiGLUBlock(config.middle_width, config.middle_ffn, config.head_dim)
+            for _ in range(config.middle_blocks_per_side)
         )
         self.up_middle_outer = nn.Linear(config.middle_width, config.outer_width, bias=False)
         self.outer_skip_logit = nn.Parameter(torch.tensor(0.0))
         self.exit_outer = nn.ModuleList(
-            CausalGQASwiGLUBlock(config.outer_width, config.outer_ffn, config.head_dim) for _ in range(4)
+            CausalGQASwiGLUBlock(config.outer_width, config.outer_ffn, config.head_dim)
+            for _ in range(config.outer_blocks_per_side)
         )
         self.final_norm = nn.RMSNorm(config.outer_width)
         self.output = nn.Linear(config.outer_width, config.output_actions, bias=False)
@@ -99,6 +122,7 @@ class T4CacheLoopModel(nn.Module):
         self.register_buffer("piece_positions", self.tokenizer.positions.flatten().clone(), persistent=False)
         self.register_buffer("piece_mask", self.tokenizer.mask.clone(), persistent=False)
         self.register_buffer("piece_types", self.tokenizer.types.clone(), persistent=False)
+        nn.init.normal_(self.cls_token, std=0.02)
 
     @staticmethod
     def _rescale(value: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
@@ -110,6 +134,9 @@ class T4CacheLoopModel(nn.Module):
         if self.config.activation_checkpointing and self.training:
             return checkpoint(block, hidden, use_reentrant=False)
         return block(hidden)
+
+    def packed_core_weight_bytes(self) -> int:
+        return self.core.packed_weight_bytes()
 
     def _stem(self, states: torch.Tensor, *, validate_states: bool = True) -> torch.Tensor:
         if validate_states:
@@ -124,8 +151,8 @@ class T4CacheLoopModel(nn.Module):
         pieces = self.piece_projection(local.reshape(states.shape[0], 56, -1))
         pieces = pieces + self.piece_position_embedding(self.piece_indices).unsqueeze(0)
         pieces = pieces + self.piece_type_embedding(self.piece_types).unsqueeze(0)
-        # Fixed, allocation-free 56 -> 4 reduction; every register owns 14 pieces.
-        return self.input_norm(pieces.reshape(states.shape[0], 4, 14, -1).mean(dim=2))
+        terminal_cls = self.cls_token.expand(states.shape[0], -1, -1)
+        return self.input_norm(torch.cat((pieces, terminal_cls), dim=1))
 
     def forward(
         self,
@@ -161,5 +188,5 @@ class T4CacheLoopModel(nn.Module):
         for block in self.exit_outer:
             hidden = self._block(block, hidden)
         anchors["outer_exit"] = hidden
-        costs = self.output(self.final_norm(hidden).mean(dim=1))
+        costs = self.output(self.final_norm(hidden[:, -1]))
         return (costs, anchors) if return_anchors else costs

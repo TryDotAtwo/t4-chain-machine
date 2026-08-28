@@ -13,12 +13,12 @@ from .routes import PairRoute, build_pair_route_catalog
 
 @dataclass(frozen=True, slots=True)
 class SupernetConfig:
-    width: int = 64
-    registers: int = 4
-    q_heads: int = 2
+    width: int = 128
+    sequence_tokens: int = 57
+    q_heads: int = 4
     kv_heads: int = 1
     head_dim: int = 32
-    ffn_width: int = 96
+    ffn_width: int = 512
     physical_cells: int = 6
     base_steps: int = 4
     route_gate_init: float = -3.0
@@ -29,8 +29,8 @@ class SupernetConfig:
             raise ValueError("width must equal q_heads * head_dim")
         if self.q_heads % self.kv_heads:
             raise ValueError("q_heads must be divisible by kv_heads")
-        if self.physical_cells != 6 or self.base_steps != 4:
-            raise ValueError("the literal chain contract requires six cells and four base steps")
+        if self.physical_cells < 2 or self.base_steps < 1:
+            raise ValueError("chain core requires at least two cells and one base step")
 
 
 class PhysicalCell(nn.Module):
@@ -101,9 +101,31 @@ class RecurrentChainSupernet(nn.Module):
             RouteParameters(spec, config) for spec in build_pair_route_catalog(config.physical_cells)
         )
 
+    def packed_weight_bytes(self) -> int:
+        """Runtime bytes: FP16 attention/metadata and MXFP4 FFN with E8M0 block scales."""
+        total = 0
+        for cell in self.cells:
+            attention_elements = sum(
+                layer.weight.numel() for layer in (cell.q, cell.k, cell.v, cell.o)
+            )
+            total += attention_elements * 2
+            for layer in (cell.gate, cell.up, cell.down):
+                elements = layer.weight.numel()
+                total += (elements + 1) // 2
+                total += (elements + 31) // 32
+        cell_parameter_ids = {
+            id(parameter) for cell in self.cells for parameter in cell.parameters()
+        }
+        metadata_elements = sum(
+            parameter.numel()
+            for parameter in self.parameters()
+            if id(parameter) not in cell_parameter_ids
+        )
+        return total + metadata_elements * 2
+
     def forward_base(self, hidden: torch.Tensor) -> torch.Tensor:
-        if hidden.ndim != 3 or tuple(hidden.shape[1:]) != (self.config.registers, self.config.width):
-            raise ValueError("hidden must have shape [batch, registers, width]")
+        if hidden.ndim != 3 or tuple(hidden.shape[1:]) != (self.config.sequence_tokens, self.config.width):
+            raise ValueError("hidden must have shape [batch, sequence_tokens, width]")
         for cell_id, cell in enumerate(self.cells):
             for step in range(self.config.base_steps):
                 call = cell_id * self.config.base_steps + step

@@ -179,7 +179,7 @@ def full_model_with_native_core(
     hidden = model._rescale(hidden + torch.sigmoid(model.outer_skip_logit) * outer_skip, outer_skip)
     for block in model.exit_outer:
         hidden = model._block(block, hidden)
-    return model.output(model.final_norm(hidden).mean(dim=1))
+    return model.output(model.final_norm(hidden[:, -1]))
 
 
 @torch.no_grad()

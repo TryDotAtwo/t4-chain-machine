@@ -16,7 +16,7 @@ def _module():
 def test_schedule_uses_the_exact_requested_cell_call_budget() -> None:
     module = _module()
     schedule = module.select_route_schedule(24)
-    catalog = build_pair_route_catalog()
+    catalog = build_pair_route_catalog(3)
 
     assert sum(len(catalog[route_id].cells) for route_id in schedule) == 24
     assert len(schedule) >= 6

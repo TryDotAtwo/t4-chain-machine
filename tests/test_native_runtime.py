@@ -22,6 +22,14 @@ def test_native_runtime_uses_single_chain_launch() -> None:
     assert "for step" not in source
 
 
+def test_hybrid_full_model_uses_terminal_cls_for_cost_head() -> None:
+    source = (Path(__file__).parents[1] / "src" / "t4chain" / "native_runtime.py").read_text(
+        encoding="utf-8"
+    )
+    assert "model.final_norm(hidden[:, -1])" in source
+    assert "model.final_norm(hidden).mean(dim=1)" not in source
+
+
 def test_captured_full_model_rejects_changed_batch() -> None:
     captured = object.__new__(CapturedNativeFullModel)
     captured.static_states = torch.zeros(2, 96, dtype=torch.long)

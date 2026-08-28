@@ -17,8 +17,8 @@ def test_supernet_has_literal_six_by_four_base_and_330_routes() -> None:
 def test_route_parameters_are_complete_and_near_zero_highway() -> None:
     model = RecurrentChainSupernet(SupernetConfig())
     route = model.routes[0]
-    assert route.route_embedding.shape == (64,)
-    assert route.position_embeddings.shape == (4, 64)
+    assert route.route_embedding.shape == (128,)
+    assert route.position_embeddings.shape == (4, 128)
     assert route.local_transition_gates.shape == (4,)
     assert route.activity_logit.shape == ()
     assert torch.sigmoid(route.route_gate_logit).item() < 0.05
@@ -27,7 +27,7 @@ def test_route_parameters_are_complete_and_near_zero_highway() -> None:
 def test_base_core_and_sequential_routes_preserve_shape_and_gradients() -> None:
     torch.manual_seed(3)
     model = RecurrentChainSupernet(SupernetConfig())
-    hidden = torch.randn(2, 4, 64, requires_grad=True)
+    hidden = torch.randn(2, 57, 128, requires_grad=True)
     base = model.forward_base(hidden)
     routed = model.forward_routes(base, route_ids=(0, 1, 2))
     assert base.shape == routed.shape == hidden.shape
@@ -42,7 +42,7 @@ def test_base_core_and_sequential_routes_preserve_shape_and_gradients() -> None:
 def test_route_order_is_non_commutative_on_same_evolving_state() -> None:
     torch.manual_seed(5)
     model = RecurrentChainSupernet(SupernetConfig())
-    hidden = model.forward_base(torch.randn(1, 4, 64))
+    hidden = model.forward_base(torch.randn(1, 57, 128))
     forward = model.forward_routes(hidden, route_ids=(0, 23))
     reverse = model.forward_routes(hidden, route_ids=(23, 0))
     assert not torch.allclose(forward, reverse)
@@ -69,6 +69,6 @@ def test_compiled_schedule_only_prunes_previous_survivors() -> None:
     assert set(second).issubset(first)
 
 
-def test_supernet_parameter_budget_is_below_one_million() -> None:
+def test_supernet_parameter_budget_is_below_two_million() -> None:
     model = RecurrentChainSupernet(SupernetConfig())
-    assert sum(parameter.numel() for parameter in model.parameters()) < 1_000_000
+    assert sum(parameter.numel() for parameter in model.parameters()) < 2_000_000

@@ -15,7 +15,7 @@ from t4chain.full_model import T4CacheLoopModel, T4ModelConfig
 from t4chain.cube4_moves import Cube4Moves
 from t4chain.distillation import DistillationObjective
 from t4chain.release import export_t4_release
-from t4chain.routes import build_pair_route_catalog
+from t4chain.routes import build_pair_route_catalog, cache_aware_pair_order
 from t4chain.teacher import Cube4TransformerTeacher
 from t4chain.training import chain_loss, depth_bucket_for_step
 
@@ -184,9 +184,10 @@ def run(args: argparse.Namespace) -> dict:
             reference = trainable.module if distributed else trainable
             for name, parameter in reference.named_parameters():
                 parameter.requires_grad_(name.startswith("core.routes."))
-        catalog = build_pair_route_catalog()
-        segment = depth_bucket_for_step(step, 15, seed=args.seed)
-        segment_routes = [route.route_id for route in catalog if route.pair == catalog[segment * 22].pair]
+        catalog = build_pair_route_catalog(config.physical_cells)
+        pairs = cache_aware_pair_order(config.physical_cells)
+        segment = depth_bucket_for_step(step, len(pairs), seed=args.seed)
+        segment_routes = [route.route_id for route in catalog if route.pair == pairs[segment]]
         start_route = (step * args.route_count) % len(segment_routes)
         route_ids = () if step < args.base_only_steps else tuple(
             segment_routes[(start_route + offset) % len(segment_routes)]

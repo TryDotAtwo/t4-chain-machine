@@ -1,0 +1,14 @@
+{
+  "id": "trydotatwo/t4-cutlass-cell57-shared-vs-distinct",
+  "title": "T4 CUTLASS Cell57 Shared vs Distinct",
+  "code_file": "t4_cutlass_cell57.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": ["trydotatwo/t4-chain-native-cutlass-benchmark"],
+  "competition_sources": [],
+  "kernel_sources": []
+}

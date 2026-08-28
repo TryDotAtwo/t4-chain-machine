@@ -15,6 +15,8 @@ class T4Hardware:
     constant_cache_bytes_per_sm: int = 8 * 1024
     hbm_bytes_per_second: int = 320_000_000_000
     measured_l2_bytes_per_second: int = 1_270_000_000_000
+    measured_l1_bytes_per_second: int = 4_000_000_000_000
+    measured_shared_bytes_per_second: int = 8_000_000_000_000
     fp16_tensor_flops_per_second: int = 65_000_000_000_000
 
 
@@ -83,4 +85,3 @@ class ChainConfig:
             "tape_fits_constant_cache": self.program_bytes
             <= hardware.constant_cache_bytes_per_sm,
         }
-

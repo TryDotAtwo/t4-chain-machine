@@ -12,14 +12,14 @@ from t4chain.full_model import T4CacheLoopModel, T4ModelConfig
 from t4chain.routes import build_pair_route_catalog, cache_aware_pair_order
 
 
-def select_route_schedule(cell_call_budget: int) -> tuple[int, ...]:
-    catalog = build_pair_route_catalog()
+def select_route_schedule(cell_call_budget: int, cell_count: int = 3) -> tuple[int, ...]:
+    catalog = build_pair_route_catalog(cell_count)
     by_pair: dict[tuple[int, int], list[int]] = {}
     for route in catalog:
         by_pair.setdefault(route.pair, []).append(route.route_id)
     ordered = [
         route_id
-        for pair in cache_aware_pair_order(6)
+        for pair in cache_aware_pair_order(cell_count)
         for route_id in sorted(
             by_pair[pair], key=lambda index: (-len(catalog[index].cells), index)
         )
@@ -58,8 +58,9 @@ def main() -> None:
     if world_size > 1:
         dist.init_process_group("nccl")
     device = torch.device("cuda", local_rank)
-    schedule = select_route_schedule(args.route_cell_calls)
-    model = T4CacheLoopModel(T4ModelConfig()).to(device=device, dtype=torch.float16).eval()
+    config = T4ModelConfig()
+    schedule = select_route_schedule(args.route_cell_calls, config.physical_cells)
+    model = T4CacheLoopModel(config).to(device=device, dtype=torch.float16).eval()
     if args.compile:
         model = torch.compile(model, mode="reduce-overhead", fullgraph=False)
 

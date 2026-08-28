@@ -22,6 +22,15 @@ test_results/kaggle_t4_chain_v3/
 test_results/kaggle_t4_chain_v4/
 test_results/kaggle_t4_chain_v5/
 test_results/kaggle_t4_chain_v6/
+*.exe
+*.exp
+*.lib
+*.obj
+.kaggle_dataset_verify*/
+cutlass-package/
+codex-upstream/
+kaggle-*-upload/
+test_results/kaggle_t4_*/
 test_results/kaggle_t4_chain_v7/
 test_results/kaggle_t4_chain_v8/
 test_results/kaggle_t4_chain_v9/

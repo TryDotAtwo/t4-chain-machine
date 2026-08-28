@@ -22,8 +22,11 @@ def build_preflight(config: T4ModelConfig, hardware: T4Hardware) -> dict:
         + core_ffn_parameters // 2
         + scale_bytes
     )
-    attention_cell_bytes = (64 * 64 + 64 * 32 * 2 + 64 * 64) * 2
-    ffn_cell_parameters = 3 * 64 * 96
+    attention_cell_bytes = (
+        2 * config.core_width * config.core_width
+        + 2 * config.core_width * config.head_dim
+    ) * 2
+    ffn_cell_parameters = 3 * config.core_width * config.core_ffn
     selected_cell_bytes = (
         attention_cell_bytes + ffn_cell_parameters // 2 + ffn_cell_parameters // 32
     )
@@ -34,12 +37,13 @@ def build_preflight(config: T4ModelConfig, hardware: T4Hardware) -> dict:
             "parameter_count": parameter_count,
             "fp16_model_bytes": parameter_count * 2,
             "packed_model_bytes": packed_model_bytes,
+            "packed_core_bytes": model.packed_core_weight_bytes(),
             "selected_core_cell_bytes": selected_cell_bytes,
             "l2_bytes": hardware.l2_bytes,
             "preferred_shared_bytes": hardware.preferred_shared_bytes,
             "model_fits_l2": packed_model_bytes <= hardware.l2_bytes,
-            "selected_cell_fits_shared": selected_cell_bytes
-            <= hardware.preferred_shared_bytes,
+            "packed_core_fits_l2": model.packed_core_weight_bytes() <= hardware.l2_bytes,
+            "selected_cell_fits_l2": selected_cell_bytes <= hardware.l2_bytes,
             "program_routes": 330,
             "route_catalog_bytes": 1170 + 331 * 2,
             "tape_fits_constant_cache": 1170 + 331 * 2

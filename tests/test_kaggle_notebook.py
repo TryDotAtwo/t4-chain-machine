@@ -26,3 +26,9 @@ def test_kaggle_notebook_runs_exact_full_model_two_t4_sweep() -> None:
     assert "test_mxfp4_swiglu.cu" in code
     assert "physical_cell.cu" in code
     assert "test_physical_cell.cu" in code
+
+
+def test_e2e57_notebook_has_one_unambiguous_source_tree() -> None:
+    root = Path(__file__).parents[1]
+    metadata = json.loads((root / "kaggle_e2e57" / "kernel-metadata.json").read_text())
+    assert metadata["dataset_sources"] == ["trydotatwo/t4-chain-machine-source"]

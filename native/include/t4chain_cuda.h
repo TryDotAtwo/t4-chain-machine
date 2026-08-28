@@ -103,6 +103,19 @@ struct alignas(16) ChainCoreArgs {
 
 static_assert(sizeof(ChainCoreArgs) == 192, "chain-core ABI drift");
 
+struct alignas(16) Fp16WavefrontArgs {
+  const half* hidden;
+  const half* gate_weight;
+  const half* up_weight;
+  const half* down_weight;
+  half* output;
+  int parent_count;
+  int sm_count;
+  int calls;
+};
+
+static_assert(sizeof(Fp16WavefrontArgs) == 64, "FP16 wavefront ABI drift");
+
 cudaError_t launch_mxfp4_wmma(const Mxfp4LinearArgs& args, cudaStream_t stream);
 cudaError_t configure_route_finalize();
 cudaError_t launch_route_finalize(const RouteFinalizeArgs& args, cudaStream_t stream);
@@ -114,5 +127,7 @@ cudaError_t configure_physical_cell();
 cudaError_t launch_physical_cell(const PhysicalCellArgs& args, cudaStream_t stream);
 cudaError_t configure_chain_core();
 cudaError_t launch_chain_core(const ChainCoreArgs& args, cudaStream_t stream);
+cudaError_t configure_fp16_wavefront();
+cudaError_t launch_fp16_wavefront(const Fp16WavefrontArgs& args, cudaStream_t stream);
 
 }  // namespace t4chain

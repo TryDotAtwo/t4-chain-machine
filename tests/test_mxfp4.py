@@ -51,7 +51,7 @@ def test_fake_quant_has_straight_through_gradient() -> None:
 def test_qat_is_applied_to_all_three_core_ffn_matrices() -> None:
     config = SupernetConfig(mxfp4_qat=True)
     cell = PhysicalCell(config)
-    hidden = torch.randn(2, 4, 64)
+    hidden = torch.randn(2, 57, 128)
     expected = torch.nn.functional.linear(
         torch.nn.functional.silu(
             torch.nn.functional.linear(hidden, fake_quantize_mxfp4(cell.gate.weight))

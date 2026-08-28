@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CUDA_STANDARD 17)
 set(CMAKE_CUDA_ARCHITECTURES 75 86)
 
-add_library(t4chain_cuda STATIC src/mxfp4_wmma.cu src/persistent_route.cu src/gqa_attention.cu src/mxfp4_swiglu.cu src/physical_cell.cu src/chain_core.cu)
+add_library(t4chain_cuda STATIC src/mxfp4_wmma.cu src/persistent_route.cu src/gqa_attention.cu src/mxfp4_swiglu.cu src/physical_cell.cu src/chain_core.cu src/fp16_wavefront.cu src/cell57_chain_sm75.cu src/recompute_mlp_sm75.cu src/rmsnorm256_sm75.cu)
 target_include_directories(t4chain_cuda PUBLIC include)
 target_compile_options(t4chain_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--use_fast_math;-lineinfo>)
 
@@ -31,6 +31,25 @@ add_executable(test_physical_cell tests/test_physical_cell.cu)
 target_link_libraries(test_physical_cell PRIVATE t4chain_cuda)
 add_test(NAME physical_cell COMMAND test_physical_cell)
 
-add_executable(test_physical_cell tests/test_physical_cell.cu)
-target_link_libraries(test_physical_cell PRIVATE t4chain_cuda)
-add_test(NAME physical_cell COMMAND test_physical_cell)
+add_executable(test_fp16_wavefront tests/test_fp16_wavefront.cu)
+target_link_libraries(test_fp16_wavefront PRIVATE t4chain_cuda)
+add_test(NAME fp16_wavefront COMMAND test_fp16_wavefront)
+
+add_executable(test_cell57_layout tests/test_cell57_layout.cu)
+target_include_directories(test_cell57_layout PRIVATE include)
+add_test(NAME cell57_layout COMMAND test_cell57_layout)
+
+add_executable(test_cell57_chain_sm75 tests/test_cell57_chain_sm75.cu)
+target_link_libraries(test_cell57_chain_sm75 PRIVATE t4chain_cuda)
+add_test(NAME cell57_chain_sm75 COMMAND test_cell57_chain_sm75)
+
+add_executable(test_recompute_mlp_sm75 tests/test_recompute_mlp_sm75.cu)
+target_link_libraries(test_recompute_mlp_sm75 PRIVATE t4chain_cuda)
+add_test(NAME recompute_mlp_sm75 COMMAND test_recompute_mlp_sm75)
+
+add_executable(test_rmsnorm256_sm75 tests/test_rmsnorm256_sm75.cu)
+target_link_libraries(test_rmsnorm256_sm75 PRIVATE t4chain_cuda)
+add_test(NAME rmsnorm256_sm75 COMMAND test_rmsnorm256_sm75)
+
+add_executable(benchmark_cell57_persistent tests/benchmark_cell57_persistent.cu)
+target_link_libraries(benchmark_cell57_persistent PRIVATE t4chain_cuda)

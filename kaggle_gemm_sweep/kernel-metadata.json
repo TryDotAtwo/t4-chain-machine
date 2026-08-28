@@ -1,0 +1,14 @@
+{
+  "id": "trydotatwo/t4-cell57-mlp-gemm-sweep",
+  "title": "T4 Cell57 MLP GEMM Sweep",
+  "code_file": "mlp_gemm_sweep.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": ["trydotatwo/t4-chain-native-cutlass-benchmark"],
+  "competition_sources": [],
+  "kernel_sources": []
+}

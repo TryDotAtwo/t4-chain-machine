@@ -1,0 +1,14 @@
+{
+  "id": "trydotatwo/t4-cell57-projection-final-repeat",
+  "title": "T4 Cell57 Projection Final Repeat",
+  "code_file": "projection_repeat.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": false,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": ["trydotatwo/t4-chain-native-cutlass-benchmark"],
+  "competition_sources": [],
+  "kernel_sources": []
+}
