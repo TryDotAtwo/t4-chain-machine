@@ -93,7 +93,106 @@ struct Workspace {
   half* activation;
 };
 
+// Diagnostic-only synchronized breakdown of the 256-wide base and route core.
+// Times are accumulated over one complete launch; total_ms includes stem/tail.
+struct ProfileResult {
+  float input_norm_ms;
+  float qkv_ms;
+  float attention_ms;
+  float output_ms;
+  float residual_norm_ms;
+  float gate_ms;
+  float up_swiglu_ms;
+  float down_ms;
+  float route_boundary_ms;
+  float total_ms;
+  int core_calls;
+};
+
 cudaError_t launch(ModelArgs const& model, Workspace const& workspace,
                    cudaStream_t stream);
+cudaError_t launch_parent_head(ModelArgs const& model,
+                               Workspace const& workspace,
+                               cudaStream_t stream);
+cudaError_t launch_tuned_mlp(ModelArgs const& model,
+                             Workspace const& workspace,
+                             cudaStream_t stream);
+cudaError_t launch_half2_norm(ModelArgs const& model,
+                              Workspace const& workspace,
+                              cudaStream_t stream);
+// Explicit full-batch half2 variant: ONLY core_cells[0..2].gate_up must be
+// offline-packed Kx2F column-major with columns g0,u0,g1,u1,... . Outer and
+// middle descriptors remain planar, even when middle has the same D/F.
+// No allocation, repacking, descriptor mutation or fallback occurs at launch.
+cudaError_t launch_packed_gateup(ModelArgs const& model,
+                                Workspace const& workspace,
+                                cudaStream_t stream);
+// Same full-batch/packed-core contract, additionally fusing core Output GEMM
+// with residual RMSNorm. Middle/outer Output and normalization stay separate.
+cudaError_t launch_output_norm(ModelArgs const& model,
+                              Workspace const& workspace,
+                              cudaStream_t stream);
+// Same packed/output-norm contract. On the 23 consecutive base transitions
+// and 168 interior-route transitions, core Down also emits the following
+// call's input RMSNorm(hidden + embedding). Route starts/mixes stay explicit.
+cudaError_t launch_down_next_norm(ModelArgs const& model,
+                                  Workspace const& workspace,
+                                  cudaStream_t stream);
+// Same full66 path, additionally replacing every route-end core Down plus the
+// immediately following route_mix_rescale with one exact SM75 epilogue. All 66
+// route endpoints qualify; route starts and all learned routes remain intact.
+cudaError_t launch_down_route_mix(ModelArgs const& model,
+                                  Workspace const& workspace,
+                                  cudaStream_t stream);
+// Same exact route-end fusion, additionally absorbing the immediately
+// following route_start_rmsnorm at 65 inter-route boundaries. The restored
+// half state is saved as the next origin while the normalized route-start
+// state is emitted directly; the final route still uses launch_down_route_mix.
+cudaError_t launch_down_route_mix_next_start(ModelArgs const& model,
+                                             Workspace const& workspace,
+                                             cudaStream_t stream);
+// V24 semantics and graph topology with only the 258 core QKV GEMMs changed
+// from CTA 128x256x32 to 128x128x32. No runtime selection or fallback.
+cudaError_t launch_qkv_n128(ModelArgs const& model,
+                            Workspace const& workspace,
+                            cudaStream_t stream);
+// Explicit K=16 SM75 Down geometry for the same 65 route-to-route fusions.
+// It targets two resident CTAs/SM (<=128 registers/thread, <=32 KiB shared)
+// and is kept separate because small batches may prefer the K=32 geometry.
+cudaError_t launch_down_route_mix_next_start_k16(ModelArgs const& model,
+                                                 Workspace const& workspace,
+                                                 cudaStream_t stream);
+// K=16 on all 191 ordinary fused Down->next-norm transitions and all 65
+// route-to-next-start transitions. The final base Down and final route-mix
+// Down remain K=32, so the exact experimental scope is 256/258 core calls.
+cudaError_t launch_down_fused_k16_256(ModelArgs const& model,
+                                      Workspace const& workspace,
+                                      cudaStream_t stream);
+// Exact full-chain schedule variants. Stem/tail retain the full batch; each
+// independent parent tile traverses the complete core in descriptor order.
+// Both use half2 arithmetic. Workspace keeps the existing full-batch capacity
+// contract; scratch prefixes are reused on ONE stream, without allocations.
+cudaError_t launch_core_tiled(ModelArgs const& model,
+                              Workspace const& workspace, int tile_parents,
+                              cudaStream_t stream);
+cudaError_t launch_core_compact(ModelArgs const& model,
+                                Workspace const& workspace, int tile_parents,
+                                cudaStream_t stream);
+// Same compact layout/order, with 64x64x32 CTA and 32x32x32 warp GEMMs only
+// inside the core. Explicit experimental entrypoint; no automatic selection.
+cudaError_t launch_core_compact64(ModelArgs const& model,
+                                  Workspace const& workspace, int tile_parents,
+                                  cudaStream_t stream);
+cudaError_t profile(ModelArgs const& model, Workspace const& workspace,
+                    ProfileResult* result, cudaStream_t stream);
+cudaError_t profile_parent_head(ModelArgs const& model,
+                                Workspace const& workspace,
+                                ProfileResult* result, cudaStream_t stream);
+cudaError_t profile_tuned_mlp(ModelArgs const& model,
+                              Workspace const& workspace,
+                              ProfileResult* result, cudaStream_t stream);
+cudaError_t profile_half2_norm(ModelArgs const& model,
+                               Workspace const& workspace,
+                               ProfileResult* result, cudaStream_t stream);
 
 }  // namespace t4chain::e2e57

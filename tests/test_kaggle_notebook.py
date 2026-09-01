@@ -32,3 +32,12 @@ def test_e2e57_notebook_has_one_unambiguous_source_tree() -> None:
     root = Path(__file__).parents[1]
     metadata = json.loads((root / "kaggle_e2e57" / "kernel-metadata.json").read_text())
     assert metadata["dataset_sources"] == ["trydotatwo/t4-chain-machine-source"]
+    notebook = json.loads((root / "kaggle_e2e57" / "t4_chain_e2e57.ipynb").read_text())
+    code = "\n".join("".join(cell["source"]) for cell in notebook["cells"]
+                     if cell["cell_type"] == "code")
+    ast.parse(code)
+    assert "e2e57_source.zip" in code
+    assert "hashlib.sha256" in code
+    assert "len(archives) != 1" in code
+    assert "run_kaggle_e2e57.py" in code
+    assert "next(root.rglob" not in code
